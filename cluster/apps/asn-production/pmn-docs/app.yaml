@@ -1,0 +1,162 @@
+---
+# pmn-docs: two private doc sets in one static image (nginx-unprivileged, uid 101, :8080,
+# paths /map/ /harness/ /healthz). A TEMPORARY home, approved by Alex on
+# 2026-12-03 because the docs are time-sensitive. Remove this app, the
+# listener and the certificate when the docs move.
+#
+# Access control is NOT in the cluster. Each hostname is public through the
+# Cloudflare tunnel and gated by a Cloudflare Access application (email
+# one-time PIN, allowlist). The Access application must exist before the DNS
+# record that points the hostname at the tunnel. The image has no auth.
+#
+# Refresh: the image tracks :latest on purpose (no gitops PR per content
+# update). Push a new :latest, then delete the pod; pull policy Always makes
+# the replacement pull it:
+#   kubectl -n asn-production delete pod -l app=pmn-docs
+# Not `rollout restart`: the restartedAt annotation is drift that Argo's
+# selfHeal reverts, which rolls the pod a second time.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pmn-docs
+  namespace: asn-production
+spec:
+  # One replica: a static site for a handful of readers. A drain or node loss
+  # is a short outage, which is acceptable here.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pmn-docs
+  template:
+    metadata:
+      labels:
+        app: pmn-docs
+    spec:
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          # Pushed from the docs-serve lane; multi-arch index (amd64 + arm64),
+          # since most athena nodes are arm64.
+          image: ghcr.io/abradner/pmn-docs-serve:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            # nginx-unprivileged writes its pid and temp files here.
+            - name: tmp
+              mountPath: /tmp
+            - name: nginx-cache
+              mountPath: /var/cache/nginx
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: nginx-cache
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pmn-docs
+  namespace: asn-production
+spec:
+  selector:
+    app: pmn-docs
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+# One hostname per doc set. Each serves its own folder of the image at its
+# root, so a reader on one host cannot browse the other set by path.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: pmn-system-docs
+  namespace: asn-production
+spec:
+  parentRefs:
+    - name: homelab-gateway
+      namespace: default
+      sectionName: https-alexbradner-dev
+    # Public through the tunnel listener; see chuvar's route for why this is
+    # intent, not a boundary.
+    - name: homelab-gateway
+      namespace: default
+      sectionName: https-tunnel
+  hostnames:
+    - "pmn-system-docs.alexbradner.dev"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /map/
+      backendRefs:
+        - name: pmn-docs
+          port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: pmn-harness-docs
+  namespace: asn-production
+spec:
+  parentRefs:
+    - name: homelab-gateway
+      namespace: default
+      sectionName: https-alexbradner-dev
+    - name: homelab-gateway
+      namespace: default
+      sectionName: https-tunnel
+  hostnames:
+    - "pmn-harness-docs.alexbradner.dev"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /harness/
+      backendRefs:
+        - name: pmn-docs
+          port: 80

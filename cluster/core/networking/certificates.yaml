@@ -130,6 +130,25 @@ spec:
     kind: ClusterIssuer
     name: letsencrypt-prod
 ---
+# *.alexbradner.dev: the PMN docs sites (cluster/apps/asn-production/pmn-docs),
+# public through the tunnel behind Cloudflare Access. One level only, matching
+# what Cloudflare's free edge certificate covers.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: alexbradner-dev-wildcard-tls
+  namespace: default
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  secretName: alexbradner-dev-wildcard-tls
+  dnsNames:
+    - "*.alexbradner.dev"
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+---
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:

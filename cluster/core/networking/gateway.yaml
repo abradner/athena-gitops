@@ -99,6 +99,21 @@ spec:
       mode: Terminate
       certificateRefs:
         - name: staging-rabalex-wedding-tls
+  # *.alexbradner.dev: PMN docs sites (temporary home). Public via the
+  # tunnel; Cloudflare Access on each hostname is the access control, so a
+  # new hostname here is public the moment its DNS record exists. Create the
+  # Access application BEFORE the DNS record.
+  - name: https-alexbradner-dev
+    port: 443
+    protocol: HTTPS
+    hostname: "*.alexbradner.dev"
+    allowedRoutes:
+      namespaces:
+        from: All
+    tls:
+      mode: Terminate
+      certificateRefs:
+        - name: alexbradner-dev-wildcard-tls
   - name: https-counta-click
     port: 443
     protocol: HTTPS
