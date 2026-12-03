@@ -1,13 +1,16 @@
 ---
 # pmn-docs: two private doc sets in one static image (nginx-unprivileged, uid 101, :8080,
 # paths /map/ /harness/ /healthz). A TEMPORARY home, approved by Alex on
-# 2026-12-03 because the docs are time-sensitive. Remove this app, the
-# listener and the certificate when the docs move.
+# 2026-12-03 because the docs are time-sensitive. Remove this app and the
+# Argo Application (cluster/apps/pmn-docs-app.yaml) when the docs move.
 #
 # Access control is NOT in the cluster. Each hostname is public through the
 # Cloudflare tunnel and gated by a Cloudflare Access application (email
 # one-time PIN, allowlist). The Access application must exist before the DNS
-# record that points the hostname at the tunnel. The image has no auth.
+# record that points the hostname at the tunnel (the zone has no wildcard
+# record, checked 2026-12-03). The image has no auth and the origin does not
+# validate the Access JWT, so the LAN/mesh path to :8443 and in-cluster
+# clients reach it without Access; that is accepted for this temporary home.
 #
 # Refresh: the image tracks :latest on purpose (no gitops PR per content
 # update). Push a new :latest, then delete the pod; pull policy Always makes
@@ -97,8 +100,9 @@ spec:
       port: 80
       targetPort: 8080
 ---
-# One hostname per doc set. Each serves its own folder of the image at its
-# root, so a reader on one host cannot browse the other set by path.
+# One hostname per doc set, each serving its own folder of the image at its
+# root. Both are behind the same Access allowlist, so the split is for
+# readers, not a boundary between them.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -106,11 +110,10 @@ metadata:
   namespace: asn-production
 spec:
   parentRefs:
-    - name: homelab-gateway
-      namespace: default
-      sectionName: https-alexbradner-dev
-    # Public through the tunnel listener; see chuvar's route for why this is
-    # intent, not a boundary.
+    # Tunnel only: no :443 listener and no certificate for these hosts, so
+    # the edge-proxy (HAProxy) path cannot reach them. cloudflared arrives on
+    # the hostname-less :8443 listener, which serves every route on this
+    # Gateway regardless of sectionName (gateway.yaml).
     - name: homelab-gateway
       namespace: default
       sectionName: https-tunnel
@@ -138,9 +141,6 @@ metadata:
   namespace: asn-production
 spec:
   parentRefs:
-    - name: homelab-gateway
-      namespace: default
-      sectionName: https-alexbradner-dev
     - name: homelab-gateway
       namespace: default
       sectionName: https-tunnel
