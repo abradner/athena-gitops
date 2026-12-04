@@ -23,7 +23,7 @@ spec:
         - name: ghcr-pull
       containers:
         - name: web
-          image: ghcr.io/abradner/kaff:sha-779a65c852893a8b9d68aabfaec5d9e7d5ce8df8
+          image: ghcr.io/abradner/kaff:sha-59b43f6a40a3ab7b34e4d169d9346738378ea9d3@sha256:66f806890d3f04b6627a8dab9cad5048112a8c189b9d28786d751c5cce4bbf2d
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -90,7 +90,7 @@ spec:
         - name: ghcr-pull
       containers:
         - name: worker
-          image: ghcr.io/abradner/kaff:sha-779a65c852893a8b9d68aabfaec5d9e7d5ce8df8
+          image: ghcr.io/abradner/kaff:sha-59b43f6a40a3ab7b34e4d169d9346738378ea9d3@sha256:66f806890d3f04b6627a8dab9cad5048112a8c189b9d28786d751c5cce4bbf2d
           imagePullPolicy: IfNotPresent
           args: ["./bin/temporal-worker"]
           ports:
@@ -144,7 +144,9 @@ metadata:
   namespace: asn-staging
 spec:
   parentRefs:
-    - name: homelab-gateway
+    # Detached from the shared gateway 2026-11-14. Internal hosts move to their own
+    # internal-only Gateway (athena-internal); until it exists this route is unattached.
+    - name: athena-internal
       namespace: default
       sectionName: https-kaff-staging
   hostnames:

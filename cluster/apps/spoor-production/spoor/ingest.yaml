@@ -1,0 +1,228 @@
+---
+# Spoor ingest (production): the public event endpoint, per Simplytics/spoor
+# docs/ingest.md at the pinned commit. Its own minimal Rails app and image,
+# never part of the portal: puma on 3200, Prometheus on 9394 (not routed),
+# uid 1000, configuration from the environment only. The image refuses to boot
+# without any required setting, or with ClickHouse's `default` user.
+#
+# Public at ingest.spoor.observer (HTTPRoute below), through the tunnel
+# only. Hosts send events with an `ingest`-scope credential issued in the
+# portal; there are no browser keys.
+#
+# Postgres: the portal's database, read through its own role
+# (spoor_production_ingest: SELECT on the credential, tenancy and registry tables,
+# UPDATE of credentials.last_used_at only; Simplytics/spoor
+# apps/ingest/db/ingest_role.sql). ClickHouse: its own user and secret
+# (spoor-clickhouse-ingest, external-secrets.yaml: INSERT on spoor_otel_logs only). Host, database and the CA come
+# from 1Password, never from this repo.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spoor-ingest
+  namespace: spoor-production
+spec:
+  # Two pods, so a rollout or a node drain never leaves the route with no
+  # endpoint: maxUnavailable 0 starts the new pod before an old one stops,
+  # the PodDisruptionBudget below keeps one through a drain, and the preStop
+  # sleep lets the gateway drop a stopping pod before Puma closes its socket.
+  # Rate limits are in-process (MemoryStore), so each pod counts on its own:
+  # the effective limits per client address and per credential (EventsController: 1200 and 600 a minute) are up to 2x the configured ones.
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: spoor-ingest
+  template:
+    metadata:
+      labels:
+        app: spoor-ingest
+    spec:
+      # Soft: a pod beside its twin beats a pod left Pending while a node is down.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          # Count only this revision's pods: without it the scheduler ignores
+          # terminating old pods, so both new pods can land on one node and
+          # nothing rebalances them (GA in 1.36).
+          matchLabelKeys:
+            - pod-template-hash
+          labelSelector:
+            matchLabels:
+              app: spoor-ingest
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ingest
+          image: ghcr.io/simplytics/spoor-ingest:sha-5fd77d836e7ecf9ac9046e8f33c31076fc7efbb2
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3200
+            - name: metrics
+              containerPort: 9394
+          env:
+            # Proxies allowed to name the client in X-Forwarded-For: the pod
+            # range, as for the portal (Simplytics/spoor docs/ingest.md). The
+            # image refuses to boot without it.
+            - name: SPOOR_TRUSTED_PROXIES
+              value: "10.244.0.0/16"
+            # Replaces OpenSSL's system roots for the whole process: safe only
+            # while ClickHouse is ingest's sole outbound TLS peer. Before ingest
+            # calls anything else over TLS, move to a per-connection CA (as the
+            # portal did, Simplytics/spoor #71).
+            - name: SSL_CERT_FILE
+              value: /etc/spoor/clickhouse/ca.crt
+            # CLICKHOUSE_HOST must come before the URL that interpolates it.
+            - name: CLICKHOUSE_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: spoor-clickhouse-ingest
+                  key: CLICKHOUSE_HOST
+            - name: SPOOR_CLICKHOUSE_URL
+              value: "https://$(CLICKHOUSE_HOST):8443"
+            - name: SPOOR_CLICKHOUSE_DATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: spoor-clickhouse-ingest
+                  key: CLICKHOUSE_DATABASE
+            - name: CLICKHOUSE_INSERT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: spoor-clickhouse-ingest
+                  key: CLICKHOUSE_USERNAME
+            - name: CLICKHOUSE_INSERT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: spoor-clickhouse-ingest
+                  key: CLICKHOUSE_PASSWORD
+          # DATABASE_URL and SECRET_KEY_BASE.
+          envFrom:
+            - secretRef:
+                name: spoor-ingest
+          # /ready checks Postgres and ClickHouse; /up only the process, so a
+          # store outage takes the pod out of the Service without restarts.
+          # Endpoint removal reaches the gateway asynchronously; without the
+          # wait, requests still routed to a stopping pod get 503. Native sleep
+          # action (no binary needed in the image); within the 30 s grace period.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 10
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 3200
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /up
+              port: 3200
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          volumeMounts:
+            - name: clickhouse-ca
+              mountPath: /etc/spoor/clickhouse
+              readOnly: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: clickhouse-ca
+          secret:
+            secretName: spoor-clickhouse-ingest
+            items:
+              - key: ca.crt
+                path: ca.crt
+---
+# Keeps one spoor-ingest pod through voluntary disruptions (node drains, evictions).
+# unhealthyPodEvictionPolicy AlwaysAllow lets a pod that is Running but not Ready
+# be evicted even when the budget allows no disruption, so a crash-looping pod
+# never pins a drain on its own. A drain can still block: a healthy pod on the
+# drained node with the other pod unhealthy elsewhere (0 disruptions allowed),
+# or both pods on the drained node with no room to reschedule.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: spoor-ingest
+  namespace: spoor-production
+spec:
+  minAvailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app: spoor-ingest
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: spoor-ingest
+  namespace: spoor-production
+  labels:
+    app: spoor-ingest
+spec:
+  selector:
+    app: spoor-ingest
+  ports:
+    - name: http
+      port: 80
+      targetPort: 3200
+    - name: metrics
+      port: 9394
+      targetPort: 9394
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: spoor-ingest
+  namespace: spoor-production
+spec:
+  # Tunnel only, as for the portal (portal.yaml): Cloudflare's edge serves the
+  # public certificate and cloudflared reaches the https-tunnel listener.
+  parentRefs:
+    - name: homelab-gateway
+      namespace: default
+      sectionName: https-tunnel
+  hostnames:
+    - "ingest.spoor.observer"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/
+      backendRefs:
+        - name: spoor-ingest
+          port: 80
+---
+# vmagent scrape for ingest's own metrics (events accepted/refused by code,
+# batches by status, ClickHouse insert latency and errors).
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: spoor-ingest
+  namespace: spoor-production
+spec:
+  selector:
+    matchLabels:
+      app: spoor-ingest
+  endpoints:
+    - port: metrics
+      path: /metrics

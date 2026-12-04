@@ -55,6 +55,13 @@ spec:
           spec:
             automountServiceAccountToken: false
             terminationGracePeriodSeconds: 60
+            # The always-on VM (waker README, "Always-on node") carries this
+            # taint so only runner pods land there. Its slot is offered to
+            # every set drawing on the zagreus-ci pool, so each must tolerate it.
+            tolerations:
+              - key: zagreus.asn.casa/always-on
+                operator: Exists
+                effect: NoSchedule
             affinity:
               nodeAffinity:
                 requiredDuringSchedulingIgnoredDuringExecution:
@@ -63,6 +70,12 @@ spec:
                         - key: zagreus.asn.casa/role
                           operator: In
                           values: [amd64-runner]
+                        # zag-amd64vm-01 runs Argo, not CI (15 Nov 2026): its
+                        # waker.conf entry has no slots, and the waker's
+                        # floors count on no claim landing there.
+                        - key: kubernetes.io/hostname
+                          operator: NotIn
+                          values: [zag-amd64vm-01]
                 preferredDuringSchedulingIgnoredDuringExecution:
                   - weight: 50
                     preference:
@@ -81,6 +94,8 @@ spec:
                 env:
                   - name: RUNNER_CACHE_DIRS
                     value: /home/runner/.local/share/mise:/home/runner/.cache/ms-playwright:/home/runner/.bun/install/cache
+                  # As spritz's (spritz/ci.yaml): old browser revisions are
+                  # pruned on the node by ../ci-cache-prune.yaml instead.
                   - name: PLAYWRIGHT_SKIP_BROWSER_GC
                     value: "1"
                   - name: MISE_CACHE_DIR

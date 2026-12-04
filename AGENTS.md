@@ -75,7 +75,7 @@ Overarching ArgoCD sync targets linking ArgoCD to upstream workload repositories
 Foundational cluster integrations:
 - `onepassword-backend` `ClusterSecretStore` for ExternalSecrets retrieval via 1Password.
 - ArgoCD GitHub repository authentication via an `ExternalSecret` (`argocd-github-repo-pmn.yaml`) that maps a GitHub PAT from 1Password into the ArgoCD control plane.
-- `cloudflared` — two Cloudflare Tunnel connectors (one per Cloudflare account, since a tunnel belongs to an account and the served zones span two). They exist so that public hostnames stop depending on the origin's static IP address, which a WAN failover changes. Their ingress config is a **single catch-all rule** pointed at a dedicated Gateway listener on port 8443 that sets no hostname, so there is no hostname list to drift out of step with `gateway.yaml`. Cilium serves **every** HTTPRoute on that Gateway through the hostname-less listener, whether or not a route names it in `parentRefs.sectionName` — measured 2026-09-04 against Cilium v1.19.4 / Gateway API v1.2.1, and not what the spec implies. It is implementation behaviour, so re-measure on a Cilium or Gateway API upgrade; `gateway.yaml` carries the one-line check. The second parentRef on the eleven public routes is therefore documentation and future-proofing, **not a security control**. The only thing keeping internal hostnames off a tunnel is the `asn.casa` deny rule, which is single and load-bearing. Port 8443 is not reachable from the internet, only from the LAN and mesh, where those hostnames are already reachable via HAProxy. An `asn.casa` 404 rule sits ahead of the catch-all: **nothing in that zone is ever tunnelled**, so the internal-only surfaces described in Snapshot Learning 3 cannot traverse a tunnel even if someone creates a DNS record for one. The rule is the whole zone rather than the `athena` subdomain because DNS cannot distinguish the two — `argocd.athena.asn.casa` and `rabalex.wedding` both resolve to Cloudflare anycast, while `kaff.asn.casa` publishes a private address — and because internal services are named under `asn.casa` by convention, so a new one is denied before anyone thinks about it. Anything there needing an external presence moves to another domain first. Cutover procedure: `docs/runbook-cloudflare-tunnel-cutover.md`; the wider design it belongs to: `docs/design-multi-az-boreas.md`.
+- `cloudflared` — two Cloudflare Tunnel connectors (one per Cloudflare account, since a tunnel belongs to an account and the served zones span two). They exist so that public hostnames stop depending on the origin's static IP address, which a WAN failover changes. Their ingress config is a **single catch-all rule** pointed at a dedicated Gateway listener on port 8443 that sets no hostname, so there is no hostname list to drift out of step with `gateway.yaml`. Cilium serves **every** HTTPRoute on that Gateway through the hostname-less listener, whether or not a route names it in `parentRefs.sectionName` — measured 2026-09-04 against Cilium v1.19.4 / Gateway API v1.2.1, and not what the spec implies. It is implementation behaviour, so re-measure on a Cilium or Gateway API upgrade; `gateway.yaml` carries the one-line check. The second parentRef on the public routes is therefore documentation and future-proofing, **not a security control**. One class of route differs: `asn-production/pmn-docs` (temporary) is attached to the tunnel listener only, has no :443 listener or certificate, and relies on Cloudflare Access as its **only** access control; the origin does not validate the Access JWT, so the LAN/mesh :8443 path reaches it unauthenticated. A new route of that kind gets the Access application before its DNS record. Internal hostnames are kept off the tunnel by never being attached to that Gateway: they live on a separate Gateway, `athena-internal` (`gateway-internal.yaml`), which has no tunnel listener. The `asn.casa` deny rule below is the second layer; keep it. Port 8443 is not reachable from the internet, only from the LAN and mesh, where those hostnames are already reachable via HAProxy. An `asn.casa` 404 rule sits ahead of the catch-all: **nothing in that zone is ever tunnelled**, so the internal-only surfaces described in Snapshot Learning 3 cannot traverse a tunnel even if someone creates a DNS record for one. The rule is the whole zone rather than the `athena` subdomain because DNS cannot distinguish the two — `argocd.athena.asn.casa` and `rabalex.wedding` both resolve to Cloudflare anycast, while `kaff.asn.casa` publishes a private address — and because internal services are named under `asn.casa` by convention, so a new one is denied before anyone thinks about it. Anything there needing an external presence moves to another domain first. Cutover procedure: `docs/runbook-cloudflare-tunnel-cutover.md`; the wider design it belongs to: `docs/design-multi-az-boreas.md`.
 
 ## Agent Guidelines & Operation
 - **Argo App Instantiation**: The `pmn` ApplicationSet in `cluster/apps/pmn-appset.yaml` generates sync targets per application and environment. (Historically the `GenerateArgocd` orchestrator in `tools-workflow` emitted per-environment manifest files; if that tool still regenerates `pmn-dev*.yaml` files it must be updated to edit the ApplicationSet lists instead, or its output will conflict with the ApplicationSet-owned Applications.)
@@ -314,7 +314,7 @@ projects; adjust only with reason, and record the reason in the change that adju
 ## Recent Snapshot Learnings & Insights
 1. **1Password API Rate Limiting**: High workload counts can cause ExternalSecret refresh cycles to exceed 1Password's rate limits. `refreshInterval` has been scaled to `24h` / `6h` cycles to reduce authentication pressure.
 2. **Application-Scoped Resources**: Centralising shared resources (e.g., `registry-pull-secret`) into a singular infra app disrupts ArgoCD sync dependencies. Resources are scoped per-application (e.g., `pmn-ext-gw-registry`) to maintain clean ownership topologies.
-3. **Cluster-Level Networking**: External hostnames for cluster-level services (such as ArgoCD and Hubble UI) use the `*.athena.asn.casa` domain. These hostnames are typically secured via local HAProxy configurations to remain visible only on the local LAN.
+3. **Cluster-Level Networking**: Cluster-level services (such as Argo CD and Hubble UI) use `*.athena.asn.casa` hostnames, and their HTTPRoutes attach to the `athena-internal` Gateway (`cluster/core/networking/gateway-internal.yaml`), never to `homelab-gateway`. The boundary is the Gateway, not the listener: Cilium serves every route attached to a Gateway on all of that Gateway's HTTPS listeners, chosen by `Host`, so a route on `homelab-gateway` is public whatever its `sectionName` says. Which networks can reach `athena-internal` is decided in front of it, outside this repository.
 
 ## Argo Self-Management Traps (hard-won, 2026-08)
 
@@ -388,8 +388,9 @@ general rule.** Argo-specific traps have their own section above.
    hostname was tried **with the search suffix first**, that suffixed name matched a public
    wildcard DNS record, and the connection went to a CDN edge that accepts and drops the port.
    Worker nodes had no such domain, so only control-plane pods were affected. General rule: two
-   defences, both applied — set `machine.network.disableSearchDomain: true` on nodes whose DHCP
-   supplies a domain (see `bootstrap/talos/controlplane.template.yaml`), and write in-cluster
+   defences, both applied — keep DHCP's search domain out of the node resolver (on Talos 1.14+
+   a `ResolverConfig` with `domains: []`, Gotcha #7; before 1.14 it was
+   `machine.network.disableSearchDomain`), and write in-cluster
    references to names under a wildcarded zone as absolute FQDNs with a trailing dot. Corollary
    for diagnosis: connectivity probes by IP, and name lookups issued as absolute queries, both
    pass while the real path fails — reproduce the resolver's actual search behaviour from inside
@@ -441,9 +442,51 @@ general rule.** Argo-specific traps have their own section above.
    test that "did nothing" is read from its own output before it is called a pass or a fail.
    The procedure: `docs/runbook-node-watchdogs.md`.
 
+7. **A Talos minor upgrade started honouring DHCP data the old version ignored, and brought
+   Gotcha #3 to nodes it had never affected.** On a CM5 Lite soak board on the worker subnet,
+   running Talos 1.14.1 (2026-09), pods' calls to the GitHub API failed TLS. Root cause: Talos
+   1.14 applies DHCPv4 *search domains* to the node resolver (1.13 did not). The subnet's DHCP
+   hands one out, so pod lookups went through the zone wildcard exactly as in #3.
+   `disableSearchDomain` / `searchDomains.disableDefault` does not help here, because it only
+   drops the hostname-derived domain. General rules:
+   - Clear search domains explicitly with a `ResolverConfig` of
+     `searchDomains: {disableDefault: true, domains: []}` (the worker template carries one).
+     The empty list must be literal: Talos distinguishes "unset" (inherit DHCP) from "empty"
+     (override), so a tool that drops empty lists silently reverts it. **A 1.13 talosctl's own
+     patcher is such a tool:** `--config-patch`, `machineconfig patch` and `patch mc`
+     re-serialize the whole config and drop `[]` (reproduced offline with 1.13.4; 1.14.1 and
+     1.14.4 keep it). So `bootstrap/mise.toml` pins a 1.14 client, and
+     `bootstrap/talos/apply-worker.sh` renders every node's config, checks the rendered files,
+     and only then applies them (`scripts/test_apply_worker.sh`). Hand-run per-node applies
+     need the same client and the same check.
+   - Before any Talos minor upgrade, grep the release notes for DHCP and resolver changes.
+   - Check `/etc/resolv.conf` from inside a pod on the first upgraded node before moving on.
+   - On 1.14+, this supersedes #3's `machine.network.disableSearchDomain` defence, and the two
+     can't coexist. A config that sets it (or v1alpha1 nameservers or search domains) alongside
+     a `ResolverConfig` fails validation with "already set in v1alpha1 config". Remove it in the
+     same apply that adds the document (the control-plane template does). A 1.13 *server* drops
+     `domains: []` when it re-serializes a patch: add the document after the node's first 1.14
+     boot.
+
 ## The public/private split
 
 **This repository is public.** Internal addresses, guest inventories, host-to-service mappings
 and anything else that describes the shape of the private network belong in the private
 `asn-infra` repository, not here. When documenting a lesson whose specifics are topological,
 write the transferable rule here and keep the inventory there.
+
+**One scoped exception: LoadBalancer address pins.** A Service or Gateway may pin its address
+(`lbipam.cilium.io/ips`) when the address is inside the LB-IPAM pool this repo already publishes
+(`bootstrap/kubernetes/gateway-homelab-pool.yaml`). Amended 2026-11-14 (the internal Gateway
+change), by the operator's decision. Why:
+
+- A pin is the only GitOps-native way to keep these addresses stable across a rebuild. Without
+  one, LB-IPAM hands out the first free address in creation order, and the proxy in front of the
+  cluster, which forwards to fixed addresses, silently starts sending one Gateway's traffic to
+  another.
+- The pool's range was already public. What a pin adds is which address belongs to which
+  Service or Gateway, inside that range.
+
+It covers only addresses inside that pool, written as a pin on the object that owns them. It is
+not a licence for anything else: host and node addresses, other subnets, which host serves
+what, and the proxy's own configuration all stay private.

@@ -1,7 +1,10 @@
 # Design — boreas, a second availability zone
 
-Status: **approved, in progress.** Started 2026-09-03. Target: serving from two
-sites before 2026-10-08.
+Status: **approved; boreas running since 2026-11-11** (`cluster/boreas/`, its
+own Argo CD, connectors at zero). Started 2026-09-03 with a target of serving
+from two sites before 2026-10-08; §4c records why that slipped. Still open: the
+watchdog (Phase 5), an object-storage node of boreas's own, and a Temporal
+frontend reachable from outside the primary.
 
 Placeholders throughout — `<dr-site>`, `<dr-zone-domain>`, `<dr-host>`. Concrete
 addresses, hardware and host state live in the private infrastructure repo, not
@@ -280,6 +283,17 @@ rather than assuming now.
 The remaining per-cluster differences that are not app config — connector
 replicas, the observability cluster label, workflow-engine replicas — are one
 file each and can simply be separate files under a boreas directory.
+
+**In git 2026-11-10, running since 2026-11-11: `cluster/boreas/`.** Option 2 as written, with boreas
+running its own Argo CD. Three departures from the text above, all recorded in
+that directory's README. The override ConfigMap is empty for now: boreas's own
+object-storage node has not joined yet, and the primary's Temporal frontend is
+not reachable from outside its cluster. boreas runs the production web tiers
+only, with queue workers, Temporal workers and cron held off until a
+promotion. And spritz web runs a single pod with a small database pool: its
+autoscaler is excluded in this zone rather than patched, so one warm standby
+pod holds few connections to the shared database.
+
 ## 4c. Revision, 2026-09-05 — Deimos becomes the second zone
 
 The DR host lost a second drive from an already-degraded array, its pool
@@ -368,11 +382,19 @@ zone when it returns.
 Every node in the primary cluster is arm64, so nothing there has ever forced an
 amd64 build. That raised a worry about the third zone, which runs on Intel.
 
-**Answered: the images are multi-arch.** The publish workflow assembles
+**Answered for spritz: its images are multi-arch.** Its publish workflow assembles
 per-architecture digests into a manifest list and explicitly guards against
 publishing a single-arch manifest under the full tag set. So the third zone can
 be Intel, and a cloud zone can be whichever architecture is cheaper or
 available — Arm, for now, on price.
+
+**Corrected 2026-11-10: not every app is.** Checked image by image when boreas
+was onboarded: spritz, spritz-marketing and mcg publish amd64 and arm64;
+chuvar, counta and crm publish arm64 only, so they cannot run in an Intel zone
+until their publish workflows add amd64. The statement above was true of the
+repo it was checked against and was generalised from there. Those three
+workflows gained amd64 the same day (each now refuses to publish unless both
+architectures are in the manifest), and boreas runs their web tiers.
 
 ### The burn rate, which governs everything
 

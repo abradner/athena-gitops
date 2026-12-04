@@ -56,8 +56,10 @@ unlimited (`resourcebuilder.go`, `math.MaxInt32`).
 
 A set may carry `"floor": n` in `waker.conf`: the least `maxRunners` the
 waker writes for it, offered while its nodes sleep. `zagreus-docker-amd64`
-has one (1), and since 6 Nov 2026 `zagreus-simplytics-ci` has one (1):
-"Simplytics' floor", below.
+has one (1), since 6 Nov 2026 `zagreus-simplytics-ci` has one (1):
+"Simplytics' floor", below, and `zagreus-ci` has nine since 15 Nov 2026
+(six from 9 Nov, eight from 13 Nov, nine briefly on 14 Nov, ten from 14 Nov; 15 Nov 2026: zag-amd64vm-01 hosts Argo, no CI slot): "zagreus-ci's floor", below. `zagreus-ci-x64` had two
+from 10 Nov until it was folded into `zagreus-ci`: "x64's floor", below.
 
 **Why.** A job that queues while its set is at 0 can be held by GitHub
 after the waker wakes a node and raises the cap: the raise restarts the
@@ -152,6 +154,118 @@ not take a slot from it, `Shared.test_the_floor_does_not_take_an_idle_slot_from_
 Unpinned: its pods may land on any amd64 node, and every amd64 node has
 pool slots, so the floor never stands down while a node is awake.
 
+### zagreus-ci's floor (9 Nov 2026, with the always-on node; 9 since 15 Nov)
+
+**9**: the always-on CI VMs' one slot each (zag-amd64vm-02 and -03) plus the seven of 01 and 02. The cap
+reads 9 asleep, with 01 alone and with 01 and 02 awake, so a first wave
+that fits there (a spritz CI run is five heavy jobs plus the three e2e
+jobs, all on this set since the x64 set was folded in) changes no cap and
+restarts no listener. It changes only when 03 joins (9 -> 11) and when it
+leaves. `test_always_on.LiveBurst` runs the deployed config through it. It
+was 6 from 9 Nov, beside x64's own floor of 2: the fold made the two one
+(runners/CLASSES.md, step 3); 8 from then until zag-amd64vm-02 was added
+(14 Nov 2026), 9 until zag-amd64vm-03 the same day, 10 until 15 Nov 2026
+(zag-amd64vm-01 hosts Argo, no CI slot).
+
+**Why.** Each cap raise at a wake re-creates the listener, and the new
+listener sees no jobs until GitHub offers them again: 6–40 s usually, 125 s
+and 303 s on 8 Nov (2 of 7 measured raises), and up to an hour in the
+held-jobs incidents of 28 Oct–3 Nov.
+
+**What it costs.** While the Talos nodes sleep it claims up to nine jobs,
+and seven of them wait a minute or two for a wake (two run on the VMs). Until 13 Nov 2026 it
+also carried the classic labels, so some of those claims were jobs a
+classic runner could have run at once, and `warn_floor_matches` logged each
+one ("matches zagreus-ci by shared labels only"). The classic runners are
+stopped and the labels are gone (runners/CLASSES.md, step 3), so every
+claim is a job only zagreus could run, and the warning was removed with the
+fold: since spritz#1651 every human heavy job matches by labels, so it
+would have fired on every one.
+
+**Beside Simplytics.** With spritz holding the whole pool and Simplytics
+queued, fair share would squeeze zagreus-ci below 9; the floor lifts it
+back. That is on purpose: the squeeze would itself be a cap change and a
+listener restart. Simplytics is not starved, because its own floor claims
+one job and its Pending pod, older than any spritz pod created after it,
+takes the next free slot
+(`test_always_on.FloorWithAlwaysOn.test_the_floor_wins_over_the_pools_fair_share_squeeze`).
+
+### x64's floor (10 Nov 2026; gone with the set, 13 Nov)
+
+History: `zagreus-ci-x64` was folded into `zagreus-ci` on 13 Nov 2026, and
+its floor into zagreus-ci's (above). The waker's pinned-floor logic still
+serves `zagreus-docker-amd64`, and its regression tests run on the
+pre-fold world (`test_sharing.pre_fold_config`).
+
+**2, pinned to 01 and 02**, the set's only slot nodes. The cap is 2 asleep
+and awake, so a spritz CI run's two x64 jobs are handed over at once and
+wait, Pending, for the wake that `floor_claims` triggers. The cap never
+steps, so no listener restarts.
+
+**Why.** The second always-on proof burst (10 Nov, 17:43Z):
+- zagreus-ci's floor took its wave with no cap change.
+- x64 had no floor. Its cap went 0 -> 1 after the wake and 1 -> 2 a minute later: two listener restarts.
+- The second x64 job waited 549 s, 305 s of it for GitHub's re-offer.
+
+**Why pinned.** 03 has no x64 slot. Unpinned, the floor stands down whenever
+03 is awake (`floor_caps`) and the cap follows 01 and 02's room, which is
+the builder's 4 Nov flapping ("Pinned, so it never stands down", above).
+The runner template now *requires* `kubernetes.io/hostname In [01, 02]`
+rather than preferring it. `PoolMerge.test_a_pinned_sets_template_names_exactly_its_slot_nodes`
+checks that the template and `waker.conf` agree.
+
+**What it costs.** The same as zagreus-ci's floor. x64 carries the classic
+labels (`self-hosted, linux, X64, spritz-ci`), so while 01 and 02 sleep it
+claims up to two classic-label X64 jobs, which wait for a wake instead of
+running at once on a classic runner.
+
+## Always-on node
+
+A node with `"alwaysOn": true` in `waker.conf` (zag-amd64vm-01 since 9 Nov 2026,
+zag-amd64vm-02 and -03 since 14 Nov 2026: a ballooning Debian VM on a Proxmox host, joined to zagreus as a worker;
+built from asn-infra `zagreus/vm-runner`). The waker:
+
+- counts its slots as room whenever it is Ready, like any awake node;
+- never powers it, cordons it, sleeps it or lists it asleep: `choose_sleep`,
+  `choose_wakes`, `wakeable` and `put_to_sleep` all pass it over, even if
+  it is given an AMT address or a MAC by mistake;
+- wakes Talos nodes only for demand beyond it.
+
+So the first jobs of a burst (one per CI VM: three from 14 Nov 2026, two
+since 15 Nov, when zag-amd64vm-01 began hosting Argo and lost its CI slot) start
+there in seconds, with no wake, and zagreus-ci's floor (above) hands the
+rest over at once to wait for 01 and 02. With a VM down (NotReady) its
+slots count for nothing and the waker behaves as before; the floor still
+holds the cap.
+
+**One slot, either set (`"slotsShared": true`, 11 Nov 2026; unused since 13
+Nov).** Since the x64 set was folded into zagreus-ci, the VM lists one plain
+zagreus-ci slot and no node sets `slotsShared`. The waker still supports it,
+for any node that needs it again, and its tests run on the pre-fold world
+(`test_sharing.pre_fold_config`). As it worked from 11 to 13 Nov: the VM has
+room for one heavy pod. It lists a slot for zagreus-ci and one for
+zagreus-ci-x64, and `slotsShared` makes them one pool: a runner of either set
+holds it, so `compute_caps` never offers both, even with no room figures
+(slots alone). With both sets at their floors (6 and 2) the pod that
+schedules first takes the VM, and the other set's claims wait for 01 and 02.
+The capacity test counts a shared node's slots as one pod.
+`test_always_on.SharedVmSlot` covers it.
+
+On paper `compute_caps` hands an idle shared slot to the first set in
+waker.conf order (zagreus-ci). `shared_slot_relief` stops that from
+waking a node for the other set: if the holder's other room already
+covers its demand, and the other set has unmet demand and a claim it can
+still make, that demand is not counted as unmet. One x64 job then takes the
+idle VM with no wake, and one job of each set still wakes one node. The slot
+metrics' `configured` reads 1 for each set on the VM, though only one runs
+at a time.
+
+It carries the taint `zagreus.asn.casa/always-on:NoSchedule`, so only
+runner pods land there. The key is in `toleratedTaintKeys`, and every set
+drawing on its slots (zagreus-ci, and Simplytics through
+the shared pool) tolerates it; `test_always_on.LiveFiles` checks the two agree. The bundle
+fill DaemonSet tolerates it too, so its pods get the same gem tree.
+
 ## Caps from slots (built, not enabled)
 
 `"roomCaps": false` would make a set's cap `base` plus the configured slots
@@ -202,7 +316,7 @@ in `waker.conf` and the credential it is read with:
 
 | Set | Queue | Credential |
 |---|---|---|
-| `zagreus-docker-amd64`, `zagreus-ci`, `zagreus-ci-x64` | `"repo": "abradner/spritz"` | `GITHUB_TOKEN` (the default) |
+| `zagreus-docker-amd64`, `zagreus-ci` | `"repo": "abradner/spritz"` | `GITHUB_TOKEN` (the default) |
 | `zagreus-simplytics-ci` | `"org": "Simplytics"`: every private repository the App's installation lists, archived ones left out (public repositories never use zagreus) | `"github": "simplytics"`, the `simplytics-zagreus-arc` App's installation token |
 
 Each queue is read once a pass. The waker reads every queued job in its
@@ -437,8 +551,8 @@ without manual intervention to constantly rejuggle slots". So
 `zagreus-simplytics-ci` has no slots of its own. It carries
 `"sharesSlotsOf": "zagreus-ci"`, and draws on `zagreus-ci`'s slots on each
 node: the two sets together are never offered more than those slots, or
-than the node's room. `zagreus-ci-x64` and the builder keep their own
-slots and are untouched.
+than the node's room. The builder keeps its own slots and is untouched (as
+`zagreus-ci-x64` did until it was folded into `zagreus-ci`, 13 Nov 2026).
 
 **The rule** (`compute_caps`, each pass):
 
@@ -448,7 +562,9 @@ slots and are untouched.
 > sets in `waker.conf` order, spritz first.
 
 - **Neither starves.** A set with jobs waiting and nothing held is served
-  before a set already holding slots, however long the other's backlog.
+  before a set already holding slots, however long the other's backlog,
+  and at once, dwell or not. A set already holding a slot and waiting for
+  another may wait out the dwell ("The dwell", below).
 - **A busy set is held to its fair share while the other waits.** ARC
   hands a slot freed by a finished job to the same set's next queued job
   within seconds, long before the waker's next pass, so "the next free
@@ -461,7 +577,8 @@ slots and are untouched.
   job's slot is free at the next pass and goes to the waiting set.
 - **Running jobs are never stopped.** ARC never stops a busy runner because
   its set's cap went down; a capped set only stops claiming.
-- **A moving slot is lowered one pass and raised the next.** The set
+- **A moving slot is lowered one pass and raised the next** (or, under
+  the dwell below, once both sets' last changes are 120 s old). The set
   giving it up is patched first, and the set getting it waits for the
   next pass (30 s): the lowered set's listener keeps offering its old cap
   until ARC has restarted it (about 8 s), and may claim a job meanwhile,
@@ -506,11 +623,72 @@ first apply flipped both caps (Simplytics 2 -> 1 -> 2, spritz 5 -> 4 -> 5,
 13:23-13:25), a restart on both each time. A runner appearing now only
 moves a slot from queued to held.
 
+**The dwell (`shareDwellSeconds`, 120; 14 Nov 2026).** Once a pool set's
+cap changes, a change that comes from sharing alone (the fair share, the
+hold) waits until 120 s have passed. Under contention on 14 Nov the hold
+yielded the moment a spritz job queued and came back the moment it was
+claimed, so Simplytics' cap went down and back up every 34-72 s: ten
+writes, so ten listener rebuilds, in 17 minutes (00:34-00:51Z).
+
+These still act at once, as before:
+- the sleep procedure's forced lower;
+- a node of the pool changing state (waking, sleeping, NotReady,
+  cordoned): room, not sharing. Judged by node state, not by room on
+  paper, which moves with every runner pod; a node that could not be read
+  ("unknown") is no evidence either way;
+- a set with queued jobs, runners read, and none running or claimed
+  ("neither starves"); a set whose scale set is unreadable is not judged
+  starving;
+- a set whose queue is unread giving its share back;
+- a live cap outside its floor or ceiling;
+- a lower in a pool where another set has been raised since this set's
+  own last write: that slot is already offered to the other set (the
+  waker applies twice a pass, so the raise can come first).
+
+A held lower still holds the pool's raises, so a slot is never offered to
+both, except a raise up to a floor, which goes to the floor and no
+further. A held raise holds nothing else: its set stays at the lower cap,
+so a sibling's raise (a set turning starving in the pass's second apply,
+say) is offered nothing twice and goes at once. That holds because a held
+raise always targets the set's share: a target the floor lifted starts
+below the floor, which the dwell never holds. And one set is raised per pool per pass: a second raise in the
+pass's other apply made the first give its slot straight back (8 -> 9 ->
+8 in one pass). A held change logs once: "held by the share dwell until
+HH:MM:SS".
+
+`test_dwell.py` replays the 14 Nov opening and the shape that
+ping-ponged, in the world it was logged in (one VM, zagreus-ci's floor 8
+and ceiling 10: `trace_world`; zag-amd64vm-02 came later that day). Without the dwell (`shareDwellSeconds` 0, every other rule
+here in place, the one raise per pool per pass included): 15 Simplytics
+writes with 13 back-and-forth pairs (A -> B -> A within 120 s), and 19
+zagreus-ci writes with 17. With it: 3 and 5 writes, no pairs, and no set
+written twice in a pass. Each
+exception and rule, removed, fails a test.
+
+**What the dwell costs.** A set that holds a runner and has a backlog is
+not "starving", so a slot moving to it by the fair share waits up to 120 s
+behind the other set's held lower. The same for a slot moving back. A set
+holding nothing is still served at once. Two deliberate edges: a node read
+as "unknown" does not count as a change, so a lower it would have caused
+waits out the dwell; and a lower that comes from room shrinking on paper
+(runner pods coming and going, no node changing state) is sharing as far
+as the dwell can tell, so it waits too, up to 120 s.
+
 **What it costs.** Every slot that moves between the sets is a cap change
-on both, so a listener restart on both, and it reaches the set getting it
-a pass after it leaves the other. With the hold, that is about twice
-per burst of Simplytics jobs, not twice per job. A spritz job queued just
-as a slot moves can wait for GitHub to offer it again, as at a wake.
+on both, so a listener rebuild on both, and it reaches the set getting it
+a pass after it leaves the other (up to 120 s under the dwell). Measured on 14 Nov 2026 (ARC 0.15.0,
+the controller's and the new listener's logs): a rebuild takes about 6 s
+from the cap write to a listener taking messages again (00:51:16 write,
+pod at :19, "Starting listener" at :22.5), with the AutoscalingListener
+deleted and recreated 1-3 s apart every time. A job already assigned
+survives it: the new session's first statistics carried
+`totalAssignedJobs=1`, and that Simplytics job started 3 s after the
+rebuild. Simplytics jobs whose wait spanned a rebuild waited 82-168 s, and
+those that spanned none 0-58 s, but the cap was 1-2 against 3 queued jobs,
+so most of that is contention, not the rebuild; the 6 s gap is what a
+rebuild itself is shown to cost. The longer holds seen at a wake (6-40 s
+usually, 125 s and 303 s on 8 Nov, "zagreus-ci's floor") followed cap
+raises at a wake and are not reproduced here.
 
 **Edges where a pool set differs from a set alone**, found by comparing
 20,000 random cases of the old and new `compute_caps`, and judged rare
@@ -518,7 +696,8 @@ enough to keep. They apply only while a pool is configured. With
 Simplytics idle and production's numbers (`zagreus-ci`'s ceiling equal to
 its slots, `roomCaps` true) the caps were identical.
 - A pool set's ceiling is applied inside the allocation, so room it cannot
-  use goes to the next set (`zagreus-ci-x64`) instead of being clamped away.
+  use goes to the next set (it was `zagreus-ci-x64` when this was written)
+  instead of being clamped away.
 - In slot mode, a pool set's runners count towards its cap, as in room mode.
 
 **Undo.** Remove the set (and `githubApps`) from `waker.conf`; the pool is
@@ -533,33 +712,39 @@ is the reverse.
 `zagreus-simplytics-ci` has none of its own: it shares `zagreus-ci`'s
 ("Sharing"):
 
-| Node | Memory (allocatable) | `zagreus-ci` | `zagreus-ci-x64` | `zagreus-docker-amd64` |
-|---|---|---|---|---|
-| zag-amd64-01 | 30.3 GiB, 7.95 CPU | 2 | 1 | 1 |
-| zag-amd64-02 | 30.2 GiB, 7.95 CPU | 3 | 1 | 0 |
-| zag-amd64-03 | 14.4 GiB, 3.95 CPU | 2 | 0 | 0 |
-| **all three** | | **7** | **2** | **1** (= the ceilings) |
+| Node | Memory (allocatable) | `zagreus-ci` | `zagreus-docker-amd64` |
+|---|---|---|---|
+| zag-amd64-01 | 30.3 GiB, 7.95 CPU | 3 | 1 |
+| zag-amd64-02 | 30.2 GiB, 7.95 CPU | 4 | 0 |
+| zag-amd64-03 | 14.4 GiB, 3.95 CPU | 2 | 0 |
+| zag-amd64vm-01 (always on; 15 Nov 2026: hosts Argo, no CI slot) | 7.3 GiB, 3.8 CPU | 0 | 0 |
+| zag-amd64vm-02 (always on, since 14 Nov 2026) | 7.0 GiB, 3.8 CPU | 1 | 0 |
+| zag-amd64vm-03 (always on, since 14 Nov 2026) | 7.0 GiB, 3.8 CPU | 1 | 0 |
+| **all six** | | **11** | **1** (= the ceilings) |
 
-Since 4 Nov 2026 `zagreus-ci` carries `X64` too (every node it runs on is
-amd64), so its 7 slots take the x64 class jobs (e2e, e2e_moments) as well as
-the general ones, and GitHub hands each job to whichever matching runner is
-free. `zagreus-ci-x64` stays, with its 2 slots, while spritz still names it
-for bot PRs.
+Since 13 Nov 2026 `zagreus-ci` holds every heavy slot: the x64 set's one on
+01 and one on 02 were folded in (runners/CLASSES.md, step 3), and
+zag-amd64vm-01's slot, shared with x64 from 11 Nov, is a plain zagreus-ci
+slot again. zag-amd64vm-02 and -03 (14 Nov 2026) have one plain slot each from the start.
+15 Nov 2026: zag-amd64vm-01 hosts Argo CD's repo-server, redis and
+application-controller, so a heavy pod no longer fits; it stays listed
+(`"slots": {}`, still always on) and offers no slot.
 
 A node's slots must fit on it even when everything else that can land there
 does. That means two light pods (768 MiB, 250m each), the bundle fill,
-coredns and the DaemonSets: about 2.25 GiB and 0.76 CPU. A heavy pod requests
+coredns and the DaemonSets (the cache pruner included, from 9 Nov 2026):
+about 2.28 GiB and 0.77 CPU. A heavy pod requests
 6 GiB and 1.5 CPU. The builder requests 3.75 GiB and 1.25 CPU with its dind.
 Figures from 1 Nov 2026, after the RAM shuffle (01 and 02 at 32 GB, 03 at 16).
 
-- zag-amd64-01 carries three heavy pods and the builder: 18 + 3.75 + 2.25 =
-  24 GiB of 30.3, and 4.5 + 1.25 + 0.76 = 6.51 CPU of 7.95. A fourth heavy
-  pod would need 8.01 CPU, so CPU binds, not memory.
-- zag-amd64-02 carries four heavy pods: 24 + 2.25 = 26.25 GiB, 6.76 CPU. A
-  fifth would need 8.26 CPU. The builder's slot belongs to 01, so it never
+- zag-amd64-01 carries three heavy pods and the builder: 18 + 3.75 + 2.28 =
+  24 GiB of 30.3, and 4.5 + 1.25 + 0.77 = 6.52 CPU of 7.95. A fourth heavy
+  pod would need 8.02 CPU, so CPU binds, not memory.
+- zag-amd64-02 carries four heavy pods: 24 + 2.28 = 26.28 GiB, 6.77 CPU. A
+  fifth would need 8.27 CPU. The builder's slot belongs to 01, so it never
   lands on 02 or 03 (its template names 01: "Floor").
-- zag-amd64-03 (i5-7500, 4 threads) carries two: 12 + 2.25 = 14.25 GiB of
-  14.4, and 3.76 CPU of 3.95. It is last in the list, so it wakes last and
+- zag-amd64-03 (i5-7500, 4 threads) carries two: 12 + 2.28 = 14.28 GiB of
+  14.4, and 3.77 CPU of 3.95. It is last in the list, so it wakes last and
   sleeps first.
 
 The configured slots are an upper bound, not a promise. Each pass, the
@@ -625,7 +810,8 @@ leaves the node awake, and its idle clock starts again.
   the same change that adds it to `waker.conf`.
 - **Pods:** list, cluster-wide.
 - **The four driven AutoscalingRunnerSets:** get and patch, by name, plus
-  listing their EphemeralRunners.
+  listing their EphemeralRunners, and deleting one stranded on a dead node
+  (see "Reaper"; namespace-wide, as runner names are generated).
 - **The four Applications:** get, by name, to read the ceilings.
 - **Its two ConfigMaps:** get, patch and create.
 
@@ -754,8 +940,7 @@ it, sets the waker had at 0 stay at 0, and jobs that name a set
 3. Put each set back to its ceiling by hand:
 
    ```
-   kubectl -n arc-runners patch autoscalingrunnerset zagreus-ci --type merge -p '{"spec":{"maxRunners":3}}'
-   kubectl -n arc-runners patch autoscalingrunnerset zagreus-ci-x64 --type merge -p '{"spec":{"maxRunners":1}}'
+   kubectl -n arc-runners patch autoscalingrunnerset zagreus-ci --type merge -p '{"spec":{"maxRunners":11}}'
    kubectl -n arc-builders patch autoscalingrunnerset zagreus-docker-amd64 --type merge -p '{"spec":{"maxRunners":1}}'
    kubectl -n arc-runners patch autoscalingrunnerset zagreus-simplytics-ci --type merge -p '{"spec":{"maxRunners":0}}'
    ```
@@ -826,6 +1011,7 @@ modes), as a second file in the same ConfigMap (key `slots.prom`):
 | `zagreus_runner_slots_offered{runner_node,set}` | what the waker would offer the set there now, its running runners included; 0 unless awake |
 | `zagreus_runner_slots_configured{runner_node,set}` | the node's slots in `waker.conf`; for both sets of a shared pool, the pool's slots (the same slots, so never sum them) |
 | `zagreus_runner_job_info{runner_node,set,runner,repo,workflow_run,job}` | 1 per runner pod running a job: which job is in which slot (driven sets only; their EphemeralRunners are the ones the waker reads) |
+| `zagreus_runner_oldest_runner_seconds{set}` | age of the set's oldest EphemeralRunner whose pod is Running (a pod Terminating on a dead node still is); 0 when none; no row when its runners were unreadable. See "Reaper" |
 | `zagreus_runner_slots_sampled_timestamp_seconds` | when the waker last wrote the file |
 
 Absence is never written as zero, and zero is never left as absence:
@@ -844,6 +1030,61 @@ exporter's own host). Every awake node serves the same file, so take `max by
 are not driven, so only `used` covers them.
 Gate on the sample time as well: the exporters keep serving a stopped waker's
 last file, so without the gate stale numbers read as live.
+
+## Reaper
+
+15 Nov 2026: zag-amd64vm-03 (always on) went NotReady at 14:42Z with a
+zagreus-ci runner pod on it. The pod sat Terminating, its EphemeralRunner
+lived on, and ARC counted it as the set's one current runner, so the
+listener's every decision was "assigned 1, decision 1, current 1": it never
+scaled up, and spritz's jobs waited for hours until a human deleted the
+EphemeralRunner (which deregistered the GitHub runner) and force-deleted the
+pod. The waker had the cap right throughout; ARC's count was what was wrong.
+
+So each pass, with `reapNotReadyMinutes` set in `waker.conf` (10 in the tracked file),
+the waker deletes any driven set's EphemeralRunner whose pod is bound to a
+configured node that has been NotReady (Ready condition not `True`, timed
+from its `lastTransitionTime`) for longer than that. It logs `reaped …` and
+records a `reaped` event in `waker-events` (set, runner, seconds NotReady).
+ARC then removes the runner from GitHub and deletes the pod; the delete
+carries the runner's uid as a precondition. What it leaves alone:
+
+- a runner already being deleted, or whose pod is not bound to a node (an
+  unplaced claim, which the wake logic handles);
+- a runner on a node the waker cannot read (only the nodes in `waker.conf`:
+  its RBAC names no other);
+- a runner on a node annotated `waker-state=waking`: a node mid-wake is
+  NotReady because it is booting, and its NotReady transition dates from its
+  last sleep, so it would always look old enough. (A wake runs inside one
+  pass, so the reaper never runs during one; the annotation covers a waker
+  restarted mid-wake.)
+
+A node the waker **put to sleep** is not exempt, by decision: the sleep
+cordons it, re-checks that no runner pod is on it twice (`_busy`, before and
+after the asleep lead), and it stays cordoned until a wake. A runner pod
+bound to a sleeping node is therefore one no node will ever run, holding its
+set's count exactly as on 15 Nov. Always-on nodes count too: vm-03 was one.
+
+Modes: `caps` and `full` delete; `observe` logs `would reap …` (once per
+runner) and deletes nothing. RBAC: `delete` on `ephemeralrunners` in each
+managed set's namespace. Runner names are generated, so it cannot be scoped
+by `resourceNames`; the waker only ever deletes runners of its driven sets.
+
+Not done: force-deleting the pod. ARC's EphemeralRunner controller removes
+its finalizers without waiting for the pod, and ARC counts runners, not
+pods, so the count drops as soon as the runner goes. The orphaned pod stays
+Terminating on the dead node until the node returns (or someone
+force-deletes it); the waker's `slots_used` still counts it there.
+
+The gauge `zagreus_runner_oldest_runner_seconds{set}` (Slot metrics) is the
+backstop for what the reaper does not catch, a job stuck on a live node or a
+reaper switched off: the alert rule lives in asn-infra beside the queue
+watchdog's. The age is the runner's, from its creation; the driven sets run
+`minRunners: 0`, so a runner exists only for a job. A driven set given
+`minRunners` above 0 would keep idle runners and age this gauge.
+
+To undo: remove `reapNotReadyMinutes` from `waker.conf` (absent means never)
+and merge; the RBAC verb can go with it.
 
 ## Asleep label
 
@@ -906,6 +1147,7 @@ The waker records these in `zagreus-waker/waker-events`:
 - `first-job`, with `seconds` from the wake to the first driven runner pod
   Running on the node, which is wake-to-first-job latency;
 - `slept`, with `awake_seconds`;
+- `reaped`, with `set`, `runner` and `not_ready_seconds` (see "Reaper");
 - failures.
 
 Awake hours per day can also be read from the log store: one heartbeat per
@@ -924,7 +1166,11 @@ strands a real job:
   was claimed and stuck while a classic runner sat idle.
 - **Green, ARC level:** run 39883352061. `maxRunners: 0`; all five jobs went
   to the classic runner, and no EphemeralRunner was created.
-- **Green, waker level (live, `caps` mode, no power, needs a go):**
+- **Green, waker level (live, `caps` mode, no power, needs a go).** As run
+  while the classic runners existed. Since 13 Nov 2026 the classic labels
+  match no set and the classic runners are stopped, so step 3 below cannot
+  pass as written; aim the matrix at `[self-hosted, heavy]` and expect the
+  jobs to queue unclaimed instead:
   1. Cordon zag-amd64-01 and -02 by hand.
   2. Within one pass (30 s), the waker logs `maxRunners 3 -> 0` (and 1 -> 0
      twice), and `kubectl get autoscalingrunnersets -A` shows 0 for the three

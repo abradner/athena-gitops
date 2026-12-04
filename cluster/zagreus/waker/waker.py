@@ -167,6 +167,22 @@ DEFAULTS = {
     # then finds the slot already offered instead of restarting both sets'
     # listeners (README, "Sharing").
     "shareHoldSeconds": 600,
+    # Once a pool set's cap changes, it is left alone for this long when the
+    # only reason to change it again is sharing (the fair share, the hold).
+    # Every cap change rebuilds the set's listener (README, "Why
+    # maxRunners"), and under contention the hold yielded and returned
+    # within a pass, so one set's cap went down and back up every 34-72 s
+    # (14 Nov 2026, README "Sharing", "The dwell"). Room changing, a set
+    # with queued jobs and nothing held, and floors and ceilings still act
+    # at once.
+    "shareDwellSeconds": 120,
+    # Delete a driven set's EphemeralRunner whose pod sits on a node that has
+    # been NotReady for longer than this (README, "Reaper"). None (or the key
+    # absent): never. On 15 Nov 2026 a runner whose pod was stranded on
+    # zag-amd64vm-03, NotReady since 14:42Z, counted as zagreus-ci's one
+    # current runner, so the listener never scaled up and spritz's jobs
+    # waited for hours until a human deleted it.
+    "reapNotReadyMinutes": None,
 }
 
 
@@ -212,6 +228,9 @@ def validate_config(cfg):
             # is a claim on top of the room, not room, README "Floor".)
             if by_name[m].get("pinnedToSlots"):
                 raise ValueError(f"set {m}: no pinnedToSlots in a shared pool")
+    reap = cfg.get("reapNotReadyMinutes")
+    if reap is not None and (isinstance(reap, bool) or not isinstance(reap, (int, float)) or reap <= 0):
+        raise ValueError(f"reapNotReadyMinutes must be a positive number of minutes, not {reap!r}")
     nodes = [n["name"] for n in cfg["nodes"]]
     if len(set(nodes)) != len(nodes):
         raise ValueError("duplicate node in nodes")
@@ -226,6 +245,23 @@ def validate_config(cfg):
                                  "slots and has none of its own")
             if int(slots) < 0:
                 raise ValueError(f"node {n['name']}: negative slots for {set_name}")
+        if not isinstance(n.get("alwaysOn", False), bool):
+            raise ValueError(f"node {n['name']}: alwaysOn must be true or false")
+        if not isinstance(n.get("slotsShared", False), bool):
+            raise ValueError(f"node {n['name']}: slotsShared must be true or false")
+
+
+def always_on(cfg, name):
+    """The node is always on (README, "Always-on node"): the waker counts its
+    slots whenever it is Ready, and never powers, cordons or sleeps it."""
+    return any(n["name"] == name and n.get("alwaysOn") is True for n in cfg["nodes"])
+
+
+def unwakeable_nodes(cfg, wakeable):
+    """Configured nodes the waker could not power on again, so will never put
+    to sleep: worth an error at start. An always-on node is never slept by
+    design, so it is not one of them."""
+    return sorted(n["name"] for n in cfg["nodes"] if not n.get("alwaysOn") and n["name"] not in wakeable)
 
 
 def slot_key(s):
@@ -260,12 +296,15 @@ def owns(s, job):
 
 
 def share_need(cfg, demand, unstarted):
-    """Per set in a shared pool: queued jobs it has not claimed yet, the
-    slots it would take now. A claimed job's runner already holds its slot
-    (compute_caps counts it as the set's own)."""
+    """Per set in a shared pool, or drawing on a node whose slots are shared
+    ("slotsShared"): queued jobs it has not claimed yet, the slots it would
+    take now. A claimed job's runner already holds its slot (compute_caps
+    counts it as the set's own)."""
     pooled = {m for members in shared_pools(cfg).values() for m in members}
+    on_shared = {s["name"] for s in cfg["sets"] for n in cfg["nodes"]
+                 if n.get("slotsShared") and node_slots(cfg, n, s["name"]) > 0}
     return {name: max(0, d - min(unstarted.get(name, 0), d))
-            for name, d in demand.items() if name in pooled}
+            for name, d in demand.items() if name in pooled | on_shared}
 
 
 # --------------------------------------------------------------------------
@@ -391,6 +430,70 @@ def is_runner_pod(pod):
                for o in (pod.get("metadata", {}).get("ownerReferences") or []))
 
 
+def runner_pod_index(pods):
+    """Runner pods by the EphemeralRunner that owns them: (namespace, name)."""
+    out = {}
+    for p in pods:
+        md = p.get("metadata") or {}
+        for o in md.get("ownerReferences") or []:
+            if o.get("kind") == "EphemeralRunner" and o.get("name"):
+                out[(md.get("namespace"), o["name"])] = p
+    return out
+
+
+def stale_runners(runner_ers, nodes, now_s, minutes):
+    """EphemeralRunners to reap (README, "Reaper"): each one whose pod is
+    bound to a node that has been NotReady for more than `minutes`. Returns
+    [(runner, node name, seconds NotReady)].
+
+    runner_ers: observe's "runner_ers" (live runners of the driven sets).
+    nodes: node objects read this pass, by name (the configured nodes; a
+    runner on a node the waker cannot read is left alone).
+
+    Never a runner already being deleted, one with no pod or whose pod is not
+    yet bound (unplaced: the wake logic's business), nor one on a node the
+    waker is waking (waker-state "waking"): that node is NotReady because it
+    is booting, and its NotReady transition is as old as its last sleep.
+    A node the waker put to sleep is not exempt: it was cordoned and checked
+    empty of runner pods before the shutdown, and stays cordoned while it
+    sleeps, so a runner pod bound to it is one no node will ever run, and
+    holds a slot of its set's count for nothing."""
+    if not minutes:
+        return []
+    out = []
+    for r in runner_ers:
+        pod = r.get("pod")
+        if r.get("deleting") or not r.get("name") or not pod:
+            continue
+        node_name = (pod.get("spec") or {}).get("nodeName")
+        node = nodes.get(node_name) if node_name else None
+        if node is None:
+            continue
+        ann = (node.get("metadata") or {}).get("annotations") or {}
+        if ann.get(ANNOTATION_STATE) == "waking":
+            continue
+        since = not_ready_since(node)
+        if since is None or now_s - since <= minutes * 60:
+            continue
+        out.append((r, node_name, now_s - since))
+    return out
+
+
+def oldest_running_runner(runner_ers, read_sets, now_s):
+    """Per set in read_sets (those whose runners were read this pass): age
+    in seconds of its oldest EphemeralRunner whose pod is Running (a pod
+    Terminating on a dead node is still Running), 0 when it has none. A set
+    whose runners could not be read is absent, never 0."""
+    out = {name: 0 for name in read_sets}
+    for r in runner_ers:
+        if r["set"] not in out:
+            continue
+        pod = r.get("pod")
+        if pod and (pod.get("status") or {}).get("phase") == "Running" and r.get("created") is not None:
+            out[r["set"]] = max(out[r["set"]], int(max(0.0, now_s - r["created"])))
+    return out
+
+
 def node_state_name(st):
     """One word for a listed node's state, for the slot metrics. None (the
     node could not be read this pass) is "unknown", never "awake"."""
@@ -409,7 +512,7 @@ def _label(v):
     return str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
-def slot_usage(cfg, states, pods_by_node, offered, runner_jobs):
+def slot_usage(cfg, states, pods_by_node, offered, runner_jobs, oldest_runner=None):
     """What the slot metrics say, as data (render_slot_metrics writes it).
 
     used: runner pods (any scale set, light ones included) on each node,
@@ -419,7 +522,9 @@ def slot_usage(cfg, states, pods_by_node, offered, runner_jobs):
     offered: per listed node and driven set, what the waker would offer now
     (compute_caps per_node, own runners included); 0 on a node that is not
     awake. A listed node that could not be read gets no row.
-    jobs: one row per runner pod whose EphemeralRunner names a job."""
+    jobs: one row per runner pod whose EphemeralRunner names a job.
+    oldest_runner: per set whose runners were read, the age of its oldest
+    runner with a Running pod (oldest_running_runner); passed through."""
     driven = [s["name"] for s in cfg["sets"]]
     listed = [n["name"] for n in cfg["nodes"]]
     used = {}
@@ -450,7 +555,8 @@ def slot_usage(cfg, states, pods_by_node, offered, runner_jobs):
             if node and job and p.get("status", {}).get("phase") not in ("Succeeded", "Failed"):
                 jobs.append(dict(job, node=node, runner=name))
     return {"used": used, "state": state, "configured": configured, "offered": offer,
-            "jobs": sorted(jobs, key=lambda j: (j["node"], j["runner"]))}
+            "jobs": sorted(jobs, key=lambda j: (j["node"], j["runner"])),
+            "oldest_runner": dict(oldest_runner or {})}
 
 
 def render_slot_metrics(usage, sampled_at):
@@ -479,6 +585,13 @@ def render_slot_metrics(usage, sampled_at):
     for j in usage["jobs"]:
         lines.append('zagreus_runner_job_info{runner_node="%s",set="%s",runner="%s",repo="%s",workflow_run="%s",job="%s"} 1'
                      % tuple(_label(j[k]) for k in ("node", "set", "runner", "repo", "workflow_run", "job")))
+    # 15 Nov 2026: a runner stranded on a dead node held its set's count for
+    # hours and nothing said so. A runner older than any job should run is
+    # that, or a stuck job (README, "Reaper").
+    lines += ["# HELP zagreus_runner_oldest_runner_seconds Age of the set's oldest EphemeralRunner whose pod is Running (0 when none).",
+              "# TYPE zagreus_runner_oldest_runner_seconds gauge"]
+    lines += [f'zagreus_runner_oldest_runner_seconds{{set="{n}"}} {int(v)}'
+              for n, v in sorted((usage.get("oldest_runner") or {}).items())]
     lines += ["# HELP zagreus_runner_slots_sampled_timestamp_seconds When the waker last wrote the slot metrics (epoch seconds).",
               "# TYPE zagreus_runner_slots_sampled_timestamp_seconds gauge",
               f"zagreus_runner_slots_sampled_timestamp_seconds {int(sampled_at)}"]
@@ -502,6 +615,52 @@ def unmet_by_set(demand, live_caps, runners, unstarted):
             continue
         spare = max(0, cap - runners.get(name, 0))
         out[name] = max(0, d - claimed - spare)
+    return out
+
+
+def shared_slot_relief(cfg, unmet, demand, spare, live, runners, unstarted, per_node, node_states,
+                       per_node_own=None):
+    """Unmet demand an idle shared slot can take after all (README,
+    "Always-on node"). On a "slotsShared" node compute_caps gives a free
+    slot to the first set in waker.conf order, on paper. If that set's other
+    room already covers its demand, the slot is idle: another set listed on
+    the node, with demand unmet and a claim it can still make (its live cap
+    above its runners, a floor's say), will have its pod bind there. So that
+    demand is no reason to wake a node (review of fb8f86c: one x64 job woke
+    01 with the VM idle).
+
+    per_node: compute_caps' offers per awake node and set, own runners
+    included. per_node_own: its own runners per node, the claimed but
+    unbound runners it placed there on paper included (Codex on 5bc56d1:
+    a slot reserved for such a claim is not free). Without it, the bound
+    runners in node_states."""
+    out = dict(unmet)
+    for n in cfg["nodes"]:
+        offers = (per_node or {}).get(n["name"])
+        if not n.get("slotsShared") or not offers:
+            continue
+        if per_node_own is not None and n["name"] in per_node_own:
+            own = per_node_own[n["name"]]
+        else:
+            own = (node_states.get(n["name"]) or {}).get("own") or {}
+        for holder, k in offers.items():
+            free = k - own.get(holder, 0)
+            if free <= 0:
+                continue
+            # Does the holder need this slot? Not if its demand is met
+            # without it.
+            if unmet_by_set({holder: demand.get(holder, 0)}, {holder: (spare.get(holder) or 0) - free},
+                            runners, unstarted)[holder] > 0:
+                continue
+            for other in n.get("slots", {}):
+                if other == holder or free <= 0 or out.get(other, 0) <= 0:
+                    continue
+                cap = live.get(other)
+                if cap is None or cap <= runners.get(other, 0):
+                    continue  # no claim left to make: its pod could not bind here
+                lend = min(free, out[other], cap - runners.get(other, 0))
+                out[other] -= lend
+                free -= lend
     return out
 
 
@@ -592,7 +751,7 @@ def untolerated_taint(node, tolerated_keys=()):
 
 
 def compute_caps(cfg, node_states, set_requests=None, unplaced=None, per_node=None,
-                 want=None, recent=None, turn=None, ceilings=None):
+                 want=None, recent=None, turn=None, ceilings=None, per_node_own=None):
     """base + what each awake node can still take, per driven set (no
     ceiling, but see ceilings below).
 
@@ -654,9 +813,10 @@ def compute_caps(cfg, node_states, set_requests=None, unplaced=None, per_node=No
             continue
         if set_requests is None or "free" not in st:
             # Slots alone: offered as configured whatever runs there, except
-            # in a shared pool, where one set's runners hold the slots the
-            # others would be offered.
-            entries.append([n, {k: v for k, v in (st.get("own") or {}).items() if k in pooled}, None])
+            # in a shared pool, or on a node whose slots are shared, where
+            # one set's runners hold the slots the others would be offered.
+            entries.append([n, {k: v for k, v in (st.get("own") or {}).items()
+                                if k in pooled or n.get("slotsShared")}, None])
         else:
             entries.append([n, dict(st.get("own") or {}), list(st["free"])])
 
@@ -697,6 +857,9 @@ def compute_caps(cfg, node_states, set_requests=None, unplaced=None, per_node=No
 
     given = {}  # (node, set) -> slots offered on top of its own runners
     for n, own, _ in entries:
+        if per_node_own is not None:
+            # Its own runners, the claims placed on it on paper included.
+            per_node_own[n["name"]] = dict(own)
         for name in caps:
             caps[name] += own.get(name, 0)
             if per_node is not None:
@@ -704,7 +867,12 @@ def compute_caps(cfg, node_states, set_requests=None, unplaced=None, per_node=No
 
     def slots_left(e, name):
         n, own = e[0], e[1]
-        members = pools.get(pooled.get(name), [name])
+        members = set(pools.get(pooled.get(name), [name]))
+        if n.get("slotsShared"):
+            # One pool of slots for every set listed on the node (README,
+            # "Always-on node"): any of their runners holds it.
+            for s in n.get("slots", {}):
+                members |= set(pools.get(s, [s]))
         used = sum(own.get(m, 0) + given.get((n["name"], m), 0) for m in members)
         return node_slots(cfg, n, name) - used
 
@@ -729,15 +897,17 @@ def compute_caps(cfg, node_states, set_requests=None, unplaced=None, per_node=No
                 per_node[e[0]["name"]][name] += fit
         return fit
 
-    def share(members, totals):
+    def share(members, totals, among=None):
         """Serve each set up to its total, one slot at a time; return what
-        could not be served."""
+        could not be served. among: the node entries to serve from (default
+        every awake one)."""
+        among = entries if among is None else among
         want = {m: int(totals.get(m, 0)) - (caps[m] - int(by_name[m].get("base", 0))) for m in members}
         want = {m: n for m, n in want.items() if n > 0}
         short = {}
         while want:
             m = min(want, key=lambda x: (caps[x], -float((turn or {}).get(x, 0)), rank[x]))
-            if not any(offer(e, m, 1) for e in entries):
+            if not any(offer(e, m, 1) for e in among):
                 short[m] = want.pop(m)  # nowhere left for this set; the others may still fit
                 continue
             want[m] -= 1
@@ -794,6 +964,13 @@ def compute_caps(cfg, node_states, set_requests=None, unplaced=None, per_node=No
                     per_node[e[0]["name"]][m] -= cut
                     excess -= cut
 
+    def needs(name):
+        """The set's wanted total is above what it has been given so far
+        (want: compute_caps' sharing argument, per set)."""
+        if not want or name not in want:
+            return False
+        return int(want[name]) > caps[name] - int(by_name[name].get("base", 0))
+
     served = set()
     for s in cfg["sets"]:
         name = s["name"]
@@ -803,9 +980,27 @@ def compute_caps(cfg, node_states, set_requests=None, unplaced=None, per_node=No
             short = share(pools[key], want or {})
             if short:
                 fair_cap(pools[key], short)
-            share(pools[key], recent or {})
+            # The hold (recent) waits for current demand on shared nodes
+            # (Codex on a1d16ba): served there only after every set's
+            # current need, below.
+            share(pools[key], recent or {}, [e for e in entries if not e[0].get("slotsShared")])
         for e in entries:
+            # A shared node's slot goes first to a set that still needs one
+            # (Codex on 4c84909: an idle ci took it on paper by waker.conf
+            # order, and a third x64 job waited beside the empty VM).
+            if e[0].get("slotsShared") and want and not needs(name):
+                continue
             offer(e, name, slots_left(e, name))
+    # Then the pools' holds on shared nodes, then whatever is left in
+    # waker.conf order, as before.
+    shared_entries = [e for e in entries if e[0].get("slotsShared")]
+    if shared_entries and recent:
+        for key in served:
+            share(pools[key], recent, shared_entries)
+    for s in cfg["sets"]:
+        for e in entries:
+            if e[0].get("slotsShared"):
+                offer(e, s["name"], slots_left(e, s["name"]))
     return caps
 
 
@@ -838,6 +1033,15 @@ def pinned_to_slots(s):
     return bool(s.get("pinnedToSlots"))
 
 
+def runs_no_ci(node):
+    """An always-on node whose slots map is empty: waker.conf's explicit
+    "runs no CI" (zag-amd64vm-01 since 15 Nov 2026, which hosts Argo). The
+    sets that could land there exclude it by name (their nodeAffinity,
+    checked in test_always_on), so it cannot take a claim and does not hold
+    the floors back the way a slotless awake runner node does."""
+    return bool(node.get("alwaysOn")) and not node.get("slots")
+
+
 def floor_caps(cfg, target, live, ceilings, node_states=None):
     """Lift each set to its floor: the least maxRunners the waker writes,
     offered while its nodes sleep (README, "Floor"). Never past the
@@ -849,7 +1053,8 @@ def floor_caps(cfg, target, live, ceilings, node_states=None):
     Not while an awake node has no slots for the set: the runner pods'
     nodeSelector takes every amd64 node, so a claim with no room on its own
     nodes would land there (and the builder, at ci-release priority, would
-    preempt CI to do it). That is only 01 down with 02 or 03 up.
+    preempt CI to do it). That is only 01 down with 02 or 03 up. A node
+    that runs no CI (runs_no_ci) does not count: no set's pods may land there.
 
     The floor is not room: unmet, spare and orphans read spare_caps, which
     takes it back off."""
@@ -861,7 +1066,8 @@ def floor_caps(cfg, target, live, ceilings, node_states=None):
         want = out.get(name)
         if floor <= 0 or want is None:
             continue
-        if not pinned_to_slots(s) and any(node_slots(cfg, n, name) <= 0 for n in awake):
+        if not pinned_to_slots(s) and any(node_slots(cfg, n, name) <= 0 for n in awake
+                                          if not runs_no_ci(n)):
             continue
         bound = ceilings.get(name)
         if bound is None:
@@ -933,7 +1139,7 @@ def choose_wakes(cfg, unmet, node_states, backoff_until, now_s, room=None):
     eligible = []
     for n in cfg["nodes"]:
         st = node_states.get(n["name"])
-        if st is None:
+        if st is None or always_on(cfg, n["name"]):
             continue
         # Listed asleep, or left off the list after a failure and not Ready:
         # retried once its backoff has passed.
@@ -1002,7 +1208,7 @@ def choose_sleep(cfg, node_states, idle_since, unmet, backoff_until, now_s,
         return None
     hungry = {name for name, u in unmet.items() if u > 0}
     for n in reversed(cfg["nodes"]):
-        if wakeable is not None and n["name"] not in wakeable:
+        if always_on(cfg, n["name"]) or (wakeable is not None and n["name"] not in wakeable):
             continue
         st = node_states.get(n["name"])
         if st is None or not node_awake(st) or st["busy"]:
@@ -1103,6 +1309,9 @@ class Kube:
     def create(self, path, body):
         return self.request("POST", path, body)
 
+    def delete(self, path, body=None):
+        return self.request("DELETE", path, body)
+
 
 ARS = "/apis/actions.github.com/v1alpha1/namespaces/{ns}/autoscalingrunnersets/{name}"
 ERS = "/apis/actions.github.com/v1alpha1/namespaces/{ns}/ephemeralrunners"
@@ -1121,6 +1330,19 @@ def ready_transition(node):
     """Epoch seconds of the Ready condition's last transition, or None."""
     for c in node.get("status", {}).get("conditions", []):
         if c.get("type") == "Ready" and c.get("lastTransitionTime"):
+            return parse_time(c["lastTransitionTime"]).timestamp()
+    return None
+
+
+def not_ready_since(node):
+    """Epoch seconds since which the node has been NotReady (its Ready
+    condition not True, by that condition's last transition), or None: Ready,
+    or no Ready condition or transition time to count from (not known, so
+    never old enough to act on)."""
+    for c in (node or {}).get("status", {}).get("conditions", []) or []:
+        if c.get("type") == "Ready":
+            if c.get("status") == "True" or not c.get("lastTransitionTime"):
+                return None
             return parse_time(c["lastTransitionTime"]).timestamp()
     return None
 
@@ -1596,7 +1818,6 @@ class Waker:
         self.queue_stats = {}  # per set: queued jobs and the oldest's age, orphans included
         self.alts = {}  # (counted set, other matching set) -> jobs, from the last read
         self.orphans = {}  # job id -> when it was set aside (see mark_orphans)
-        self.floor_warned = set()  # job ids warn_floor_matches has logged
         self.spare_since = {}  # per set: when its spare was first seen, unbroken and unraised
         self.lease_last = {}  # node -> (time of the last good read, age it gave)
         self.asleep_labelled = {}  # node -> whether LABEL_ASLEEP was last written on it
@@ -1607,12 +1828,19 @@ class Waker:
         self.share_sticky = {}  # pool set -> the most it wanted in all over shareHoldSeconds
         self.blind_sets = set()  # sets whose queue could not be read on the last pass
         self.pass_held = set()  # shared pools lowered this pass: their raises wait for the next
+        self.pass_raised = {}  # shared pool -> the set raised in it this pass
         self.raised_at = {}  # pool set -> when its cap was last raised
+        self.cap_changed_at = {}  # pool set -> when its cap was last written
+        self.pool_nodes_at_change = {}  # pool -> its nodes' states at that pool's last write
+        self.dwell_logged = {}  # pool set -> the held cap last logged, so each hold logs once
+        self.would_reap = set()  # (namespace, runner) already logged as "would reap" (observe mode)
 
     def wakeable(self):
-        """Nodes the waker can power on again; it puts no other to sleep."""
+        """Nodes the waker can power on again; it puts no other to sleep. Never
+        an always-on node, even one given an AMT address or a MAC by mistake."""
         return {n["name"] for n in self.cfg["nodes"]
-                if self.amt.available(n["name"]) or (self.wol.get(n["name"]) and self.wol.get("_broadcast"))}
+                if not n.get("alwaysOn") and
+                (self.amt.available(n["name"]) or (self.wol.get(n["name"]) and self.wol.get("_broadcast")))}
 
     # ----- what the mode allows
 
@@ -1666,6 +1894,8 @@ class Waker:
         asleep = set(names)
         for n in self.cfg["nodes"]:
             name = n["name"]
+            if n.get("alwaysOn"):
+                continue  # never asleep, never written (README, "Always-on node")
             want = name in asleep
             if self.asleep_labelled.get(name) == want:
                 continue
@@ -1715,7 +1945,7 @@ class Waker:
             compute_caps(self.cfg, snap["states"], self.cap_requests(snap), snap.get("unplaced"), per_node=offered,
                          **self.share_args(snap))
             usage = slot_usage(self.cfg, snap["states"], snap.get("pods_by_node") or {}, offered,
-                               snap.get("runner_jobs") or {})
+                               snap.get("runner_jobs") or {}, snap.get("oldest_runner"))
             text = render_slot_metrics(usage, self.clock())
         except Exception as e:  # a gauge must never stop the controller
             LOG.warning("could not compute slot metrics: %s", e)
@@ -1774,6 +2004,7 @@ class Waker:
         ips = {}
         now = self.clock()
         self.lease_uncertain = set()
+        node_objs = {}  # the configured nodes read this pass, for the reaper
         for n in cfg["nodes"]:
             try:
                 node = self.kube.get(f"/api/v1/nodes/{n['name']}")
@@ -1784,6 +2015,7 @@ class Waker:
                 continue
             if node is None:
                 continue
+            node_objs[n["name"]] = node
             ann = node["metadata"].get("annotations", {}) or {}
             ready = node_fresh_ready(node, now, self._lease_age(n["name"]))
             taint = untolerated_taint(node, cfg["toleratedTaintKeys"])
@@ -1824,6 +2056,9 @@ class Waker:
 
         live, labels, ceilings, runners, unstarted, unplaced, requests = {}, {}, {}, {}, {}, {}, {}
         runner_jobs = {}  # runner pod name (= its EphemeralRunner's) -> the job it runs
+        pod_of = runner_pod_index(pods)
+        runner_ers = []  # live runners of the driven sets, with their pods (reaper, oldest-runner gauge)
+        ers_read = set()
         degraded, blind = set(), set()
         stuck = {}
         for s in cfg["sets"]:
@@ -1873,9 +2108,16 @@ class Waker:
             # demand (athena-gitops#239).
             live_ers = [e for e in ers if (e.get("status") or {}).get("phase") not in ("Succeeded", "Failed")]
             runners[s["name"]] = len(live_ers)
+            ers_read.add(s["name"])
             for e in live_ers:
                 st = e.get("status") or {}
-                er_name = (e.get("metadata") or {}).get("name")
+                md = e.get("metadata") or {}
+                er_name = md.get("name")
+                runner_ers.append({
+                    "set": s["name"], "namespace": s["namespace"], "name": er_name, "uid": md.get("uid"),
+                    "created": parse_time(md["creationTimestamp"]).timestamp() if md.get("creationTimestamp") else None,
+                    "deleting": bool(md.get("deletionTimestamp")),
+                    "pod": pod_of.get((s["namespace"], er_name)) if er_name else None})
                 if er_name and (st.get("jobDisplayName") or st.get("jobRequestId")):
                     runner_jobs[er_name] = {
                         "set": s["name"], "repo": st.get("jobRepositoryName") or "",
@@ -1909,6 +2151,9 @@ class Waker:
                 # Sets whose runners could not be read: claims unknown.
                 "blind": blind,
                 "runner_jobs": runner_jobs,
+                "runner_ers": runner_ers,
+                "node_objs": node_objs,
+                "oldest_runner": oldest_running_runner(runner_ers, ers_read, now),
                 "requests": requests if len(requests) == len(live) else None}
 
     def queues(self):
@@ -2019,12 +2264,15 @@ class Waker:
         and found stale is not uncertain, and lowers at once. force: lower
         now (the sleep procedure, before a cordon). recount False: a second
         apply in the same pass, which must not count as the next pass."""
+        per_node, per_node_own = {}, {}
         wanted = compute_caps(self.cfg, states or snap["states"], self.cap_requests(snap), snap.get("unplaced"),
-                              **self.share_args(snap))
+                              per_node=per_node, per_node_own=per_node_own, **self.share_args(snap))
         room = bound_caps(wanted, snap["live"], snap["ceilings"])
         target = floor_caps(self.cfg, room, snap["live"], snap["ceilings"], states or snap["states"])
         if states is None:
             snap["room"] = room
+            snap["room_per_node"] = per_node
+            snap["room_per_node_own"] = per_node_own
         changed = {}
 
         def raising(s):
@@ -2041,18 +2289,55 @@ class Waker:
         # for the rest of the pass, across every apply in it (Codex on #345:
         # the second, share-moving apply raised what the first had lowered).
         held_back = self.pass_held
+        dwelling = self.dwell_holds(snap, target, states or snap["states"], pool_of, force)
+        # A held lower holds the pool's raises (the slot it still offers
+        # must not be offered to a sibling too). A held raise does not: its
+        # set stays at the lower cap, so a sibling's raise, a starving set's
+        # above all, is offered nothing twice. That needs the held set's
+        # target to be its share, which it is: floor_caps lifts a target
+        # only to the floor, and a raise to a lifted target starts below the
+        # floor, which dwell_holds never holds (a cap outside its floor).
+        for key in {pool_of[n] for n in dwelling
+                    if target.get(n) is not None and snap["live"].get(n) is not None
+                    and target[n] < snap["live"][n]}:
+            held_back.add(key)
         for s in sorted(self.cfg["sets"], key=raising):
             name = s["name"]
             want = target.get(name)
             if want is None or name not in snap["live"] or snap["live"][name] == want:
                 self.lower_streak.pop(name, None)
+                self.dwell_logged.pop(name, None)
                 continue
             live = snap["live"][name]
+            if name in dwelling:
+                if self.dwell_logged.get(name) != want:
+                    self.dwell_logged[name] = want
+                    LOG.info("%s maxRunners %s -> %s wanted; held by the share dwell until %s", name, live, want,
+                             dt.datetime.fromtimestamp(dwelling[name], dt.timezone.utc).strftime("%H:%M:%S"))
+                continue
             if snap.get("degraded") and live is not None and want > live:
                 continue
+            # A raise up to the set's floor is not held: a floor claims
+            # beyond the room on purpose ("Floor"), so being offered a slot
+            # the pool's held lower still offers too is its normal case.
+            floor = int(s.get("floor", 0))
+            to_floor = live is not None and live < floor
             if live is not None and want > live and pool_of.get(name) in held_back:
-                LOG.info("%s maxRunners %s -> %s wanted; held until its pool's lower goes through",
-                         name, live, want)
+                if not to_floor:
+                    LOG.info("%s maxRunners %s -> %s wanted; held until its pool's lower goes through",
+                             name, live, want)
+                    continue
+                # Up to the floor only: past it, the slot would be offered
+                # to both sets while the pool's lower is held.
+                want = min(want, floor)
+            # One set raised per pool per pass: a second set raised in the
+            # pass's other apply would make the first give the slot straight
+            # back, two listener rebuilds for nothing (seen in the dwell's
+            # replay: 8 -> 9 -> 8 in one pass). It waits for the next pass.
+            raised_here = self.pass_raised.get(pool_of.get(name))
+            if live is not None and want > live and raised_here not in (None, name) and not to_floor:
+                LOG.info("%s maxRunners %s -> %s wanted; held: %s was raised in this pool this pass",
+                         name, live, want, raised_here)
                 continue
             if live is not None and want < live and not force and snap.get("uncertain"):
                 if recount:
@@ -2074,12 +2359,93 @@ class Waker:
                 self.kube.merge_patch(ARS.format(ns=s["namespace"], name=name),
                                       {"spec": {"maxRunners": want}})
                 snap["live"][name] = want
+                self.dwell_logged.pop(name, None)
+                if name in pool_of:
+                    self.cap_changed_at[name] = self.clock()
+                    self.pool_nodes_at_change[pool_of[name]] = self.pool_nodes(states or snap["states"],
+                                                                               pool_of[name], pool_of)
                 if name in pool_of and (live is None or want > live):
                     self.raised_at[name] = self.clock()
+                    self.pass_raised[pool_of[name]] = name
         for name, (old, new) in changed.items():
             LOG.info("%s maxRunners %s -> %s%s", name, old, new,
                      "" if self.may_patch_caps else " (observe: not applied)")
         return changed
+
+    def pool_nodes(self, states, key, pool_of):
+        """The state (node_state_name) of every node with slots for a pool.
+        Runner pods coming and going change the room on paper every pass;
+        a node waking, sleeping, going NotReady or being cordoned changes
+        this."""
+        members = [m for m, k in pool_of.items() if k == key]
+        return tuple(sorted((n["name"], node_state_name(states.get(n["name"])))
+                            for n in self.cfg["nodes"]
+                            if any(node_slots(self.cfg, n, m) > 0 for m in members)))
+
+    @staticmethod
+    def nodes_changed(before, now):
+        """Whether a pool's nodes changed state between its last write and
+        now. A node read as "unknown" (its GET failed this pass, or that
+        pass) is no evidence either way, so it neither releases the dwell
+        nor, back again next pass, releases it a second time. No record yet
+        (no write since the start) counts as changed: there is no dwell."""
+        if before is None:
+            return True
+        b, n = dict(before), dict(now)
+        if set(b) != set(n):
+            return True
+        return any(b[k] != n[k] for k in b if "unknown" not in (b[k], n[k]))
+
+    def dwell_holds(self, snap, target, states, pool_of, force):
+        """The pool sets whose cap change this pass waits out the share
+        dwell, with the time it ends. A change waits only when it comes
+        from sharing alone; at once, as before, when:
+          - force (the sleep procedure's lower, before a cordon);
+          - a node of the pool has changed state since the pool's last
+            write (woke, slept, went NotReady, was cordoned): that is room,
+            not sharing;
+          - a set in the pool has queued jobs and holds nothing (the
+            "neither starves" rule): the whole pool moves now;
+          - a set in the pool has its queue unread ("A set whose queue is
+            unread gives its share back"): its share goes now;
+          - the live cap is outside its floor or ceiling;
+          - it is a lower, and another set of the pool has been raised
+            since this set's own last write: that slot has already been
+            offered to the other set, so giving it up is not optional
+            (the waker applies twice a pass, so the raise can come first)."""
+        dwell = self.cfg["shareDwellSeconds"]
+        if force or dwell <= 0 or not pool_of:
+            return {}
+        now = self.clock()
+        live = snap["live"]
+        runners = snap.get("runners", {})
+        unstarted = snap.get("unstarted", {})
+        floors = {s["name"]: int(s.get("floor", 0)) for s in self.cfg["sets"]}
+        held = {}
+        for key in set(pool_of.values()):
+            members = [m for m, k in pool_of.items() if k == key]
+            if self.nodes_changed(self.pool_nodes_at_change.get(key), self.pool_nodes(states, key, pool_of)):
+                continue
+            # A set missing from runners (its scale set unreadable, a
+            # degraded pass) is not known to hold nothing: not starving.
+            if any(m in runners and self.share.get(m, 0) > 0
+                   and runners[m] == 0 and unstarted.get(m, 0) == 0 for m in members):
+                continue
+            if any(m in self.blind_sets for m in members):
+                continue
+            for m in members:
+                want, cap = target.get(m), live.get(m)
+                since = self.cap_changed_at.get(m)
+                if want is None or cap is None or want == cap or since is None or now - since >= dwell:
+                    continue
+                ceiling = (snap.get("ceilings") or {}).get(m)
+                if cap < floors.get(m, 0) or (ceiling is not None and cap > ceiling):
+                    continue
+                if want < cap and any(self.raised_at.get(o, float("-inf")) >= since
+                                      for o in members if o != m):
+                    continue
+                held[m] = since + dwell
+        return held
 
     # ----- cordon
 
@@ -2173,6 +2539,7 @@ class Waker:
     def tick(self):
         now = self.clock()
         self.pass_held = set()
+        self.pass_raised = {}
         snap = self.observe()
         self.first_pass = False
         states = snap["states"]
@@ -2187,6 +2554,8 @@ class Waker:
             elif self.read_asleep():
                 LOG.error("GitHub unreadable for %ss: no longer vouching for sleeping nodes, "
                           "so their heartbeat alerts fire", int(now - self.last_demand_ok))
+
+        self.reap_stale_runners(snap)
 
         # Idle and awake clocks.
         for name, st in states.items():
@@ -2221,7 +2590,6 @@ class Waker:
         if not self.blind_sets:
             self.last_demand_ok = now
         self.publish_queue_metrics(snap["labels"])
-        self.warn_floor_matches(snap)
         spare = spare_caps(self.cfg, snap["live"], snap.get("room", {}))
         # A pool set whose raise waits for the next pass (a lowered pool,
         # apply_caps) gets that room within a pass: counted as short, it
@@ -2241,6 +2609,9 @@ class Waker:
                                    alts=self.alts)
             unmet = unmet_by_set(demand, spare, snap["runners"], snap["unstarted"])
         unmet = share_overlap(unmet, demand, self.alts, spare, snap["runners"], snap["unstarted"])
+        unmet = shared_slot_relief(self.cfg, unmet, demand, spare, snap["live"], snap["runners"],
+                                   snap["unstarted"], snap.get("room_per_node"), snap["states"],
+                                   per_node_own=snap.get("room_per_node_own"))
         for name, n in floor_claims(self.cfg, snap["runners"], snap["unplaced"], snap.get("room", {})).items():
             unmet[name] = unmet.get(name, 0) + n
         for name in snap.get("blind", ()):
@@ -2334,6 +2705,41 @@ class Waker:
             if self.may_power:
                 self.put_to_sleep(sleep, snap)
 
+    def reap_stale_runners(self, snap):
+        """Delete the driven sets' EphemeralRunners stranded on nodes NotReady
+        past reapNotReadyMinutes (stale_runners; README, "Reaper"). ARC then
+        deregisters the runner from GitHub and deletes its pod, and the set's
+        count drops, so its listener can scale up again. Caps and full modes
+        only (a runner is the waker's to delete as much as a cap is its to
+        write); observe logs "would reap". Never stops the controller."""
+        minutes = self.cfg.get("reapNotReadyMinutes")
+        if not minutes:
+            return
+        try:
+            stale = stale_runners(snap.get("runner_ers") or [], snap.get("node_objs") or {}, self.clock(), minutes)
+        except Exception as e:  # a malformed object must never stop the controller
+            LOG.warning("could not look for stale runners: %s", e)
+            return
+        for r, node, secs in stale:
+            what = f"{r['set']} runner {r['namespace']}/{r['name']} on {node} (NotReady {int(secs)}s)"
+            if not self.may_patch_caps:
+                key = (r["namespace"], r["name"])
+                level = logging.INFO if key not in self.would_reap else logging.DEBUG
+                LOG.log(level, "would reap %s", what)
+                self.would_reap.add(key)
+                continue
+            body = None
+            if r.get("uid"):
+                # This runner, not a later one of the same name.
+                body = {"apiVersion": "v1", "kind": "DeleteOptions", "preconditions": {"uid": r["uid"]}}
+            try:
+                self.kube.delete(ERS.format(ns=r["namespace"]) + "/" + r["name"], body)
+            except Exception as e:
+                LOG.error("could not reap %s: %s", what, e)
+                continue
+            LOG.warning("reaped %s", what)
+            self.record_event("reaped", node, set=r["set"], runner=r["name"], not_ready_seconds=int(secs))
+
     def _wish(self, kind, node, detail):
         """Log a wake or sleep the waker wants, once per change: in observe
         and caps it never acts, so the same wish would repeat every pass."""
@@ -2402,25 +2808,6 @@ class Waker:
             self.orphans.update(dict.fromkeys(new, t))
             self.jobs = [j for j in self.jobs if j.get("id") not in new]
         return bool(new)
-
-    def warn_floor_matches(self, snap):
-        """A floored set claims every job it matches, nodes asleep or not. A
-        queued job it matches by shared labels alone could have run on an
-        idle classic runner; once claimed it waits for a wake instead. No
-        spritz job does that today (they name the set): log it, once a job,
-        so a new one shows."""
-        floored = {s["name"] for s in self.cfg["sets"] if int(s.get("floor", 0)) > 0}
-        if not floored:
-            return
-        self.floor_warned &= {j.get("id") for j in self.jobs}  # only jobs still queued
-        for j in self.jobs:
-            name = first_set(self.cfg, j, snap["labels"])
-            if name in floored and j.get("id") not in self.floor_warned and \
-                    not job_match(j["labels"], name, snap["labels"].get(name, []))[1]:
-                self.floor_warned.add(j.get("id"))
-                LOG.warning("job %s (%s) matches %s by shared labels only: with the set's floor it may "
-                            "be claimed while the nodes sleep and wait for a wake", j.get("id"),
-                            ",".join(j["labels"]), name)
 
     def _room_if_awake(self, snap, nodes):
         """Caps the nodes would add once awake, from their room on paper."""
@@ -2547,6 +2934,9 @@ class Waker:
 
     def put_to_sleep(self, node, snap):
         cfg = self.cfg
+        if always_on(cfg, node):
+            LOG.error("not sleeping %s: it is always on", node)
+            return False
         unknown = sorted(n for n, c in snap["ceilings"].items() if c is None) + sorted(snap.get("degraded", ()))
         if unknown:
             # No ceiling has ever been read for a set: keep things as they
@@ -2798,7 +3188,7 @@ def main(argv):
         LOG.error("GITHUB_TOKEN is not set: demand cannot be read, so nothing will wake")
     if cfg["mode"] == "full" and not waker.talos.available():
         LOG.error("mode full without talosctl or a talosconfig: sleeps will abort")
-    unwakeable = sorted({n["name"] for n in cfg["nodes"]} - waker.wakeable())
+    unwakeable = unwakeable_nodes(cfg, waker.wakeable())
     if unwakeable:
         LOG.error("no AMT address or credentials (and no Wake-on-LAN) for %s: "
                   "they will never be put to sleep", unwakeable)

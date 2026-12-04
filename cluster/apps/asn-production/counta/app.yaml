@@ -11,7 +11,20 @@ metadata:
   name: counta-web
   namespace: asn-production
 spec:
-  replicas: 1
+  # Two replicas so a single node loss or drain doesn't take the site down.
+  # The spread is soft and nothing moves pods back afterwards, so after a
+  # node loss both can stay on one node; a later reschedule may spread them.
+  # Rolling update adds the new pod and waits for it to be Ready before
+  # removing an old one, so something answers during a deploy or restart.
+  # Rails against the shared Postgres: each pod holds its own connection pool,
+  # so every replica spends connections on that server. Count them before
+  # raising this.
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       app: counta-web
@@ -20,11 +33,19 @@ spec:
       labels:
         app: counta-web
     spec:
+      # Soft: a pod beside its twin beats a pod left Pending while a node is down.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: counta-web
       imagePullSecrets:
         - name: ghcr-pull
       containers:
         - name: web
-          image: ghcr.io/abradner/counta:sha-037c9bd1de1ca98341700a746cadad0d96a0292e
+          image: ghcr.io/abradner/counta:sha-3656e4f414e9176304d74cdd02c5be949e1b3667@sha256:d206bf1c1274492237db9b443cb624c7a41cb83532230515dac0ddb0f1c0b7d2
           imagePullPolicy: IfNotPresent
           env:
             - name: PORT
@@ -67,6 +88,21 @@ spec:
               memory: 256Mi
             limits:
               memory: 512Mi
+---
+# Without a PDB a drain could evict both replicas at once. AlwaysAllow lets
+# a drain evict pods that aren't Ready (say, while the database is down),
+# instead of hanging until they recover.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: counta-web
+  namespace: asn-production
+spec:
+  minAvailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app: counta-web
 ---
 apiVersion: v1
 kind: Service

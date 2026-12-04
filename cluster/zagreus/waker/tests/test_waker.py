@@ -57,19 +57,41 @@ TWO_NODES = [
 SPRITZ_SETS = ("zagreus-docker-amd64", "zagreus-ci", "zagreus-ci-x64")
 
 
+# The x64 set as it was before step 3 of ../../runners/CLASSES.md folded it
+# into zagreus-ci (13 Nov 2026). The frozen world keeps it: two spritz sets
+# drawing on one node is the overlap the waker's demand and sharing logic
+# handles, whatever the live config holds.
+FROZEN_X64_SET = {"name": "zagreus-ci-x64", "namespace": "arc-runners", "application": "zagreus-spritz-ci-x64",
+                  "repo": "abradner/spritz", "base": 0}
+
+
+def frozen(cfg):
+    """The frozen world predates zagreus-ci's floor, the always-on node's
+    taint (9 Nov 2026), x64's pinned floor (10 Nov) and the fold of x64 into
+    zagreus-ci (13 Nov): they have their own tests (test_always_on.py), and
+    the older scenarios keep the world they were written for."""
+    if not any(s["name"] == "zagreus-ci-x64" for s in cfg["sets"]):
+        at = next(i for i, s in enumerate(cfg["sets"]) if s["name"] == "zagreus-ci") + 1
+        cfg["sets"] = cfg["sets"][:at] + [dict(FROZEN_X64_SET)] + cfg["sets"][at:]
+    cfg["nodes"] = [dict(n, slots=dict(n["slots"])) for n in TWO_NODES]
+    cfg["sets"] = [{k: v for k, v in s.items()
+                    if not (s["name"] == "zagreus-ci" and k == "floor")
+                    and not (s["name"] == "zagreus-ci-x64" and k in ("floor", "pinnedToSlots"))}
+                   for s in cfg["sets"]]
+    cfg["toleratedTaintKeys"] = []
+    return cfg
+
+
 def production_config():
     cfg = live_config()
     cfg["sets"] = [s for s in cfg["sets"] if s["name"] in SPRITZ_SETS]
-    cfg["nodes"] = [dict(n, slots=dict(n["slots"])) for n in TWO_NODES]
-    return cfg
+    return frozen(cfg)
 
 
 def shared_config():
     """waker.conf's sets as deployed, spritz and Simplytics, on the frozen
     two-node world."""
-    cfg = live_config()
-    cfg["nodes"] = [dict(n, slots=dict(n["slots"])) for n in TWO_NODES]
-    return cfg
+    return frozen(live_config())
 
 
 def unpin(cfg):
@@ -306,6 +328,17 @@ class FakeKube:
             return {}
         raise AssertionError(f"unexpected POST {path}")
 
+    def delete(self, path, body=None):
+        self._record("DELETE", path, body)
+        m = re.fullmatch(r"/apis/actions.github.com/v1alpha1/namespaces/([^/]+)/ephemeralrunners/([^/]+)", path)
+        if m:
+            before = self.ers.get(m.group(1), [])
+            uid = ((body or {}).get("preconditions") or {}).get("uid")
+            self.ers[m.group(1)] = [e for e in before if not (
+                e["metadata"].get("name") == m.group(2) and (uid is None or e["metadata"].get("uid") == uid))]
+            return {}
+        raise AssertionError(f"unexpected DELETE {path}")
+
     # --- helpers for assertions
 
     def caps(self):
@@ -317,8 +350,8 @@ class FakeKube:
 
 
 SET_LABELS = {
-    "zagreus-ci": ["self-hosted", "linux", "spritz-ci", "playwright-full"],
-    "zagreus-ci-x64": ["self-hosted", "linux", "X64", "spritz-ci"],
+    "zagreus-ci": ["self-hosted", "linux", "heavy", "spritz-ci", "playwright-full"],
+    "zagreus-ci-x64": ["self-hosted", "linux", "X64", "heavy", "spritz-ci", "playwright-full"],
     "zagreus-docker-amd64": ["self-hosted", "linux", "X64", "docker-amd64"],
     "zagreus-simplytics-ci": ["self-hosted", "linux", "simplytics-ci"],
 }
@@ -632,19 +665,30 @@ class Caps(unittest.TestCase):
         """The arithmetic in waker.conf, checked: each node's slots, plus
         what else may land there, fit its allocatable memory and CPU
         (1 Nov 2026, after the RAM shuffle)."""
-        alloc_gib = {"zag-amd64-01": 30.34, "zag-amd64-02": 30.22, "zag-amd64-03": 14.44}
-        alloc_cpu = {"zag-amd64-01": 7.95, "zag-amd64-02": 7.95, "zag-amd64-03": 3.95}
+        # zag-amd64vm-01/02: 4 vCPU and an 8 GiB balloon ceiling, less the kernel
+        # and kubelet's system-reserved (asn-infra zagreus/vm-runner). vm-02 read 7307104Ki on 14 Nov 2026.
+        alloc_gib = {"zag-amd64-01": 30.34, "zag-amd64-02": 30.22, "zag-amd64-03": 14.44, "zag-amd64vm-01": 7.1, "zag-amd64vm-02": 6.97, "zag-amd64vm-03": 6.97}
+        alloc_cpu = {"zag-amd64-01": 7.95, "zag-amd64-02": 7.95, "zag-amd64-03": 3.95, "zag-amd64vm-01": 3.8, "zag-amd64vm-02": 3.8, "zag-amd64vm-03": 3.8}
         pod_gib = {"zagreus-ci": 6, "zagreus-ci-x64": 6, "zagreus-docker-amd64": 3 + 0.75}
         pod_cpu = {"zagreus-ci": 1.5, "zagreus-ci-x64": 1.5, "zagreus-docker-amd64": 1 + 0.25}
-        others_gib = 2 * 0.75 + 0.25 + 0.5  # two light pods, bundle fill, coredns and slack
-        # two light pods, coredns, then cilium, the bundle fill and the other DaemonSets
-        others_cpu = 2 * 0.25 + 0.1 + 0.156
+        # two light pods, bundle fill, coredns and slack, then the cache pruner
+        others_gib = 2 * 0.75 + 0.25 + 0.5 + 0.03
+        # two light pods, coredns, then cilium, the bundle fill and the other
+        # DaemonSets, then the cache pruner (runners/ci-cache-prune.yaml)
+        others_cpu = 2 * 0.25 + 0.1 + 0.156 + 0.005
+        # The always-on node is tainted: no light pods or coredns land there,
+        # only Cilium, the bundle fill, the cache pruner and the other
+        # DaemonSets.
+        always_on_gib, always_on_cpu = 0.25 + 0.5 + 0.03, 0.156 + 0.005
         nodes = live_config()["nodes"]
         self.assertEqual(set(alloc_gib), {n["name"] for n in nodes})
         for n in nodes:
-            used = sum(pod_gib[s] * k for s, k in n["slots"].items()) + others_gib
+            o_gib, o_cpu = (always_on_gib, always_on_cpu) if n.get("alwaysOn") else (others_gib, others_cpu)
+            # A node whose slots are shared runs one of them at a time.
+            agg = max if n.get("slotsShared") else sum
+            used = agg(pod_gib[s] * k for s, k in n["slots"].items()) + o_gib
             self.assertLessEqual(used, alloc_gib[n["name"]], n["name"])
-            cpu = sum(pod_cpu[s] * k for s, k in n["slots"].items()) + others_cpu
+            cpu = agg(pod_cpu[s] * k for s, k in n["slots"].items()) + o_cpu
             self.assertLessEqual(cpu, alloc_cpu[n["name"]], n["name"])
 
 
@@ -684,7 +728,12 @@ class ThreeNodes(unittest.TestCase):
     order, sleep the last first."""
 
     def setUp(self):
+        # The Talos nodes: the always-on node has its own tests
+        # (test_always_on.py).
         self.cfg = live_config()
+        self.cfg["nodes"] = [n for n in self.cfg["nodes"] if not n.get("alwaysOn")]
+        self.cfg["sets"] = [{k: v for k, v in s.items() if not (s["name"] == "zagreus-ci" and k == "floor")}
+                            for s in self.cfg["sets"]]
         self.names = [n["name"] for n in self.cfg["nodes"]]
 
     def test_wake_follows_the_list(self):
@@ -700,9 +749,9 @@ class ThreeNodes(unittest.TestCase):
     # Live allocatable (1 Nov 2026) less the worst case of everything else
     # that may land there (two light pods, coredns, DaemonSets), in CPU and
     # GiB. Requests as the pod templates give them.
-    FREE = {"zag-amd64-01": (7.95 - 0.76, 30.34 - 2.25),
-            "zag-amd64-02": (7.95 - 0.76, 30.22 - 2.25),
-            "zag-amd64-03": (3.95 - 0.76, 14.44 - 2.25)}
+    FREE = {"zag-amd64-01": (7.95 - 0.765, 30.34 - 2.28),
+            "zag-amd64-02": (7.95 - 0.765, 30.22 - 2.28),
+            "zag-amd64-03": (3.95 - 0.765, 14.44 - 2.28)}
     REQ = {"zagreus-ci": (1.5, 6.0), "zagreus-ci-x64": (1.5, 6.0), "zagreus-docker-amd64": (1.25, 3.75),
            "zagreus-simplytics-ci": (1.5, 6.0)}
 
@@ -711,16 +760,15 @@ class ThreeNodes(unittest.TestCase):
         caps = w.compute_caps(self.cfg, st, set_requests=self.REQ)
         # Simplytics, with no queue, gets none of the shared slots: spritz
         # keeps exactly what it had before sharing.
-        self.assertEqual(caps, {"zagreus-docker-amd64": 1, "zagreus-ci": 7, "zagreus-ci-x64": 2,
-                                "zagreus-simplytics-ci": 0})
+        # Nine of zagreus-ci's ten: the tenth is the always-on node's.
+        self.assertEqual(caps, {"zagreus-docker-amd64": 1, "zagreus-ci": 9, "zagreus-simplytics-ci": 0})
 
     def test_the_i5_alone_offers_its_two_heavy_slots(self):
         st = states(**{"zag-amd64-01": {"ready": False, "asleep": True},
                        "zag-amd64-02": {"ready": False, "asleep": True},
                        "zag-amd64-03": {"free": self.FREE["zag-amd64-03"]}})
         caps = w.compute_caps(self.cfg, st, set_requests=self.REQ)
-        self.assertEqual(caps, {"zagreus-docker-amd64": 0, "zagreus-ci": 2, "zagreus-ci-x64": 0,
-                                "zagreus-simplytics-ci": 0})
+        self.assertEqual(caps, {"zagreus-docker-amd64": 0, "zagreus-ci": 2, "zagreus-simplytics-ci": 0})
 
     def test_sleep_takes_the_last_node_first(self):
         st = states(**{n: {} for n in self.names})
@@ -2532,8 +2580,12 @@ class Floor(unittest.TestCase):
 
     def test_live_config_floors_the_builder_and_simplytics(self):
         floors = {s["name"]: s.get("floor", 0) for s in live_config()["sets"]}
-        self.assertEqual(floors, {"zagreus-docker-amd64": 1, "zagreus-ci": 0, "zagreus-ci-x64": 0,
-                                  "zagreus-simplytics-ci": 1})
+        # zagreus-ci's floor is the always-on VMs' slots plus the room of 01
+        # and 02: 8 after the fold of 13 Nov 2026 (the old zagreus-ci 6 and
+        # x64 2), 9 once zag-amd64vm-02 joined and 10 since zag-amd64vm-03
+        # joined, both on 14 Nov (README, "zagreus-ci's floor"); 9 again
+        # since 15 Nov, when zag-amd64vm-01 stopped running CI (it hosts Argo).
+        self.assertEqual(floors, {"zagreus-docker-amd64": 1, "zagreus-ci": 9, "zagreus-simplytics-ci": 1})
 
     def test_a_negative_floor_is_refused(self):
         cfg = production_config()
@@ -2733,16 +2785,15 @@ class Floor(unittest.TestCase):
         self.assertNotIn("zag-amd64-01", r.talos.calls)
         self.assertNotIn("zag-amd64-01", r.kube.asleep())
 
-    def test_a_shared_label_job_the_floor_set_could_claim_is_logged(self):
-        # A floor set claims whatever it matches. docker-amd64 carries class
-        # labels, and no spritz job asks for only those today; one that did
-        # would be claimed while the nodes sleep and wait for a wake rather
-        # than run on an idle classic runner. Say so in the log.
+    def test_a_shared_label_job_is_no_longer_warned_about(self):
+        # warn_floor_matches was removed with the x64 fold (13 Nov 2026,
+        # ../runners/CLASSES.md step 3): every person's heavy job now matches
+        # by labels, and with the classic runners stopped there is no idle
+        # runner a floor claim could have taken it from.
         r = Rig()
         r.job(["self-hosted", "linux", "X64"], age_seconds=1)
-        with self.assertLogs("waker", level="WARNING") as logs:
+        with self.assertNoLogs("waker", level="WARNING"):
             r.tick()
-        self.assertTrue(any("floor" in m and self.SET in m for m in logs.output), logs.output)
 
 
 class PoolMerge(unittest.TestCase):
@@ -2759,10 +2810,27 @@ class PoolMerge(unittest.TestCase):
         return [b["spec"]["maxRunners"] for v, p, b in r.kube.writes
                 if v == "PATCH" and p.endswith("/autoscalingrunnersets/" + name)]
 
-    def test_live_config_takes_caps_from_slots_and_pins_only_the_builder(self):
+    def test_live_config_takes_caps_from_slots_and_pins_the_builder(self):
         cfg = live_config()
         self.assertTrue(cfg["roomCaps"])  # slots off for now: see README, "Caps from slots"
         self.assertEqual([s["name"] for s in cfg["sets"] if s.get("pinnedToSlots")], [self.SET])
+
+    @staticmethod
+    def pinned_nodes(text):
+        """The nodes a runner pod template is pinned to: a nodeSelector's
+        kubernetes.io/hostname lines (one node), or a required node affinity
+        term with kubernetes.io/hostname In [...] (several). A hostname that
+        is only preferred does not pin."""
+        single = re.findall(r"^\s+kubernetes\.io/hostname: (\S+)$", text, re.M)
+        required = text.split("requiredDuringSchedulingIgnoredDuringExecution:", 1)
+        many = []
+        if len(required) == 2:
+            block = re.split(r"preferredDuringSchedulingIgnoredDuringExecution:|\n\s+initContainers:|\n\s+containers:",
+                             required[1], maxsplit=1)[0]
+            m = re.search(r"- key: kubernetes\.io/hostname\s+operator: In\s+values: \[([^\]]*)\]", block)
+            if m:
+                many = [x.strip() for x in m.group(1).split(",")]
+        return single + many
 
     def test_a_pinned_sets_template_names_exactly_its_slot_nodes(self):
         # "pinnedToSlots" is a promise about the pod template; hold it to it.
@@ -2772,9 +2840,13 @@ class PoolMerge(unittest.TestCase):
                 continue
             with open(os.path.join(LiveConfig.RUNNERS, LiveConfig.CEILING_FILES[s["name"]])) as f:
                 text = f.read()
-            pinned = re.findall(r"^\s+kubernetes\.io/hostname: (\S+)$", text, re.M)
             slots = [n["name"] for n in cfg["nodes"] if n["slots"].get(s["name"], 0) > 0]
-            self.assertEqual(pinned, slots, s["name"])
+            self.assertEqual(self.pinned_nodes(text), slots, s["name"])
+
+    def test_a_preferred_hostname_alone_does_not_count_as_a_pin(self):
+        # Positive control for pinned_nodes: ci.yaml only prefers 01 and 02.
+        with open(os.path.join(LiveConfig.RUNNERS, "spritz/ci.yaml")) as f:
+            self.assertEqual(self.pinned_nodes(f.read()), [])
 
     def test_the_pinned_floor_holds_beside_an_awake_slotless_node(self):
         cfg = production_config()

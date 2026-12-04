@@ -51,14 +51,14 @@ on the live set takes effect within seconds (runs 39883352061 and 39883642252).
 So "classic first, zagreus for the overflow" comes from `maxRunners`: the
 node waker (`waker/README.md`) holds it at 0 while the amd64 nodes sleep and
 raises it to the awake nodes' slots when the classic runners are saturated.
-It drives `zagreus-ci`, `zagreus-ci-x64`, `zagreus-docker-amd64` and
-`zagreus-simplytics-ci`; their Applications ignore `spec.maxRunners`, and
+It drives `zagreus-ci`, `zagreus-docker-amd64` and
+`zagreus-simplytics-ci` (`zagreus-ci-x64` was folded into `zagreus-ci` on 13 Nov 2026); their Applications ignore `spec.maxRunners`, and
 the value written in each is the waker's ceiling. `zagreus-ci` and
 `zagreus-simplytics-ci` share one set of slots, handed to whichever has
 queued jobs (`waker/README.md`, "Sharing"). Until the waker leaves observe mode the static caps below
-apply as written, and with the amd64 nodes always on, `zagreus-ci` races the
-classic runners for up to seven jobs at a time rather than waiting for them
-to fill. Each job class matches at most one scale set; a job matching two
+apply as written. Since the classic runners stopped (12 Nov 2026) nothing
+races `zagreus-ci`: it takes up to eleven heavy jobs at a time, nine of them
+claimed even while its nodes sleep (its floor; 14 Nov 2026: zag-amd64vm-02 and -03 added; 15 Nov 2026: zag-amd64vm-01 hosts Argo, no CI slot). Each job class matches at most one scale set; a job matching two
 would go to either, so a heavy job could land in a light pod. The scale-set
 name stays a label of its own, so `runs-on: zagreus-ci` still means zagreus
 and nothing else (dependency-update PRs use it: zagreus is where third-party
@@ -66,13 +66,14 @@ code runs, above).
 
 | Scale set | Labels (besides its name) | Classic runners sharing them | Nodes | Scale | For |
 |---|---|---|---|---|---|
-| `zagreus-ci-light` | `self-hosted, linux, spritz-light` | the three x64 LXC runners and the two Mac runners, once they carry `spritz-light` (none do yet) | prefers arm runners, may use arm64 builder nodes, falls back to amd64 | 1 warm, up to 2 while on the builder | path filters, doc checks, verify jobs |
-| `zagreus-ci` | `self-hosted, linux, spritz-ci, playwright-full` | the three x64 LXC runners and the two Mac runners carry both today | prefers amd64, falls back to arm64 | 0–7 | general CI, the full browser matrix |
-| `zagreus-ci-x64` | `self-hosted, linux, X64, spritz-ci` | the x64 LXC runners (e2e asks for `X64, spritz-ci`) | amd64 only | 0–2 | e2e (must not rasterise on arm64) |
+| `zagreus-ci-light` | `self-hosted, linux, light` (the `light` runner class, `runners/CLASSES.md`) | none: only this set carries `light` | prefers arm runners, may use arm64 builder nodes, falls back to amd64 | 1 warm, up to 2 while on the builder | path filters, doc checks, verify jobs |
+| `zagreus-ci` | `self-hosted, linux, X64, heavy` (the `heavy` runner class, `runners/CLASSES.md`) | none today; the Macs become `heavy, ARM64` overflow in CLASSES.md step 4 | amd64 only, plus the always-on VMs zag-amd64vm-02 and -03 | 0–11, floor 9 (14 Nov 2026: zag-amd64vm-02 and -03 added; 15 Nov 2026: zag-amd64vm-01 hosts Argo, no CI slot) | every heavy spritz job, the e2e jobs (`heavy, X64`) included, and every heavy job of a bot's run (by name) |
 | `zagreus-docker-arm64` | none: name only (`docker-arm64.yaml` says why) | none; the Mac builders keep `docker-arm64` | arm64 builder (always on) | 0–1 | bot-authored PR build checks; not release legs while they would share its data root |
 | `zagreus-docker-amd64` | `self-hosted, linux, X64, docker-amd64` | none once ci-builder-core retires | amd64 | 0–1 | amd64 release legs, registry jobs, transcoder |
 | `zagreus-simplytics-light` | `self-hosted, linux, simplytics-light` | none | as `zagreus-ci-light` | 1 warm, up to 2 | Simplytics' gating jobs (org-level) |
 | `zagreus-simplytics-ci` | `self-hosted, linux, simplytics-ci` | none | amd64 only | 0–3, from the slots it shares with `zagreus-ci` | Simplytics CI (org-level) |
+| `zagreus-simplytics-services` | `self-hosted, linux, simplytics-services` | none | the always-on VMs only (privileged dind; `runners/simplytics/services.yaml` says why) | 0–2, static, not in the waker | Simplytics jobs that need a Docker daemon: `services:` containers and docker builds without a push (org-level; since 15 Nov 2026) |
+| `zagreus-simplytics-builder-amd64`, `-arm64` | none: name only | none | amd64 on the always-on VMs, arm64 on zag-arm64-02 (privileged dind; `runners/simplytics/builders.yaml`) | 0–1 each, static, not in the waker | spoor's docker.yml build legs, main only (the workflow keeps that, not GitHub: Free has no runner-group restrictions); since 15 Nov 2026 |
 
 Two rules keep the overflow honest:
 
@@ -98,17 +99,16 @@ Two rules keep the overflow honest:
     Turn it off top-down instead (`zagreus-root`, `zagreus-runners`, then the
     set's Application), delete the set, wait for the pod to finish
     terminating, then turn sync back on bottom-up.
-  - Recreate `zagreus-ci` only once spritz's light jobs ask for
-    `spritz-light`. Until then they ask for `spritz-ci` (RUNNER_CI_LIGHT is
-    set to the classic labels), so they would race onto 6 GiB heavy pods and
-    use up the set's slots on every run's critical path.
+  - (Until 13 Nov 2026 this said to recreate `zagreus-ci` only once spritz's
+    light jobs asked for `spritz-light`. Since spritz#1651 they ask for
+    `light`, which only `zagreus-ci-light` carries, so that gate is done.)
 - **`maxRunners` never exceeds what the nodes can schedule.** A claimed job is
   bound to its scale set, so a claim beyond capacity waits in a Pending pod
   while a classic runner could have taken it (seen in the probe above: the
-  claimed job sat queued beside an idle classic runner until cancelled). `zagreus-ci` and
-  `zagreus-ci-x64` share the amd64 nodes with the amd64 builder and the light
-  pods; their caps (7 and 2, from 1 Nov 2026 with three amd64 nodes) are the
-  nine 6 GiB pods that schedule with the builder and the light pods placed
+  claimed job sat queued beside an idle classic runner until cancelled). `zagreus-ci`
+  shares the amd64 nodes with the amd64 builder and the light pods; its cap
+  (10 since the fold of 13 Nov 2026: 3 on 01, 4 on 02, 2 on 03, 1 on the
+  always-on VM; before it, 7 and x64's 2 from 1 Nov 2026) is the 6 GiB pods that schedule with the builder and the light pods placed
   too, not the most that fit when nothing else runs (`ci.yaml` has the
   arithmetic).
 
@@ -141,6 +141,18 @@ Gems are never installed into the shared Ruby or a shared writable cache:
 `runners/spritz/bundle-cache.yaml` builds one gem tree per node from main's
 `Gemfile.lock`, and each pod copies it read-only into a `BUNDLE_PATH` of its
 own, so concurrent jobs never write the same gem directory.
+
+Nothing removes anything from those host paths on its own, so two things
+bound them. `runners/ci-cache-prune.yaml` prunes `/var/lib/ci-cache/` once
+`/var` passes 70%: old browser revisions, Ruby and Node installs unused for
+two weeks, stale bun entries. Its tests run the embedded script against
+fixture trees: `python3 -m unittest discover -s cluster/zagreus/runners/tests`. The builders' layer caches under
+`/var/lib/arc-docker/` are capped where they are created: BuildKit GC limits
+in spritz's `setup-buildx` steps, and dockerd's in `core/dind-daemon.yaml`.
+Newer runner images also prune what each job leaves in its daemon (a
+job-completed hook); the builders get it when their runner pin next moves.
+node_exporter reports `/var`'s usage to the metrics store, which
+alerts when it fills.
 
 **Priority.** `ci-release` (100) for the release builders, general CI at 0,
 `ci-light` (−100) and `ci-dev` (−200) waiting rather than preempting.

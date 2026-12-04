@@ -157,14 +157,28 @@ The control planes get none: they have no watchdog device. Patching running
 nodes, the forced-hang test and rollback:
 [docs/runbook-node-watchdogs.md](../docs/runbook-node-watchdogs.md).
 
-**Do not `talosctl upgrade` workers from the template's `install.image`.**
-The workers are CM5 Lites on a community build; see the warning on that line.
+**CM5 worker versions change through
+[docs/runbook-cm5-worker-upgrade.md](../docs/runbook-cm5-worker-upgrade.md).**
+The template's `install.image` pins the Image Factory installer for the CM5
+workers (`worker-cm5.schematic.yaml`, v1.14.5, by digest only). Which worker
+runs what is recorded in the private infrastructure repo. Whenever
+you do run `talosctl upgrade`, pass `--image` explicitly: neither the 1.13
+nor the 1.14 talosctl default carries the Pi overlay.
+
+**Use the 1.14 talosctl `mise.toml` pins.** `apply-worker.sh` renders every
+node's config with `talosctl machineconfig patch`, checks that the worker
+`ResolverConfig` kept its literal `domains: []` (the DHCP search-domain
+override, AGENTS.md Gotcha #7), and only then applies the rendered files. A
+1.13 client drops the empty list, and the script then refuses before touching
+any node. Like the rest of the script, the applies use `--insecure`, so it
+only works on nodes in maintenance mode (provisioning and reprovisioning).
 
 **Scratch workers.** These are the nodes listed in `NVME_WORKER_IP`: CM5 Lites
 with a 128 GB NVMe, meant for GitHub runners and other workloads that need a
 lot of disk but keep nothing. They get the same `worker.yaml` plus
 `worker-nvme.patch.yaml`, which adds the label `athena.asn.casa/scratch=nvme`
-and a matching `PreferNoSchedule` taint. `apply-worker.sh` applies both. Things
+(no taint: see the patch for why it was dropped). `apply-worker.sh` merges the
+two (see above) and applies the result. Things
 to get right:
 
 - **Same image as the other workers.** Flash exactly the image the existing
@@ -181,14 +195,23 @@ to get right:
 - **After joining, confirm the NVMe placement:**
   - `talosctl -n <ip> get volumestatus EPHEMERAL` shows `nvme0n1`;
   - the node's `ephemeral-storage` is roughly 119 GiB, less filesystem overhead;
-  - `kubectl describe node` shows the label and taint.
-- **Taint a new scratch node by hand, once.** Talos cannot add a taint to a
-  node that has already registered (NodeRestriction: `not allowed to modify
-  taints`), and the refusal also stops it applying the label. As soon as the
-  node appears, run
-  `kubectl taint node <name> athena.asn.casa/scratch=nvme:PreferNoSchedule`.
-  Talos then applies the label. Found on the first GPU worker, 2026-10-17;
-  see docs/runbook-gpu-node-onboarding.md.
+  - `kubectl describe node` shows the label, and no `athena.asn.casa/scratch`
+    taint. A node configured before the taint was dropped still carries it.
+    **Remove it by hand before applying the new config to that node live**
+    (`kubectl taint node <name> athena.asn.casa/scratch=nvme:PreferNoSchedule-`):
+    Talos may otherwise try to remove the taint itself, NodeRestriction refuses
+    that (below), and the refusal can block the node's labels too. Not tested;
+    a rebuild from maintenance mode is unaffected;
+  - `talosctl -n <ip> get resolvers` shows `searchDomains: []`. This only
+    means something from Talos 1.14, which applies DHCP search domains; 1.13
+    ignores them, so on 1.13 it can't fail. On 1.14, check it **before any
+    runner is scheduled there**: a DHCP-supplied search domain blackholes
+    external API calls (AGENTS.md Gotcha #7).
+- **Talos applies `nodeTaints` only at registration.** A taint added to the
+  config later is refused (NodeRestriction: `not allowed to modify taints`),
+  and the refusal also stops it applying labels. Found on the first GPU
+  worker, 2026-10-17; see docs/runbook-gpu-node-onboarding.md. The scratch
+  workers no longer carry a taint, so this now concerns the GPU workers.
 
 **GPU workers.** These are the nodes listed in `GPU_WORKER_IP` (as `<ip>:<gen>`):
 amd64 boxes with an Intel iGPU for the spritz video transcoder, on a Secure Boot
@@ -197,6 +220,20 @@ on top of `worker.yaml`. That patch sets the install disk and swap on the Optane
 EPHEMERAL on the SATA SSD, and a hard `spritz.dev/gpu=intel:NoSchedule` taint.
 Onboarding, including the one-time manual taint Talos cannot apply itself:
 [docs/runbook-gpu-node-onboarding.md](../docs/runbook-gpu-node-onboarding.md).
+
+**Worker names are fixed: `athena-<arch>-<last octet of the address>`.** `apply-worker.sh`
+adds a `HostnameConfig` per node (`arm64` for the CM5 lists, `amd64` for the GPU lists), computed
+from `athena.zsh` at render time, so no name is committed here. A fixed name survives a rebuild;
+Talos's default (`auto: stable`) derives the name from the machine's identity, so every rebuild
+used to register a new node and leave the old `Node` object behind. Two consequences:
+
+- **The first apply to a node still on an auto name renames it.** It registers as a new `Node`;
+  drain it first, then delete the old `Node` object.
+- **On a rebuild, delete the old `Node` object before applying**, so the new machine registers
+  fresh under the same name instead of inheriting a stale object
+  (`docs/runbook-cm5-worker-upgrade.md`, steps 5 and 6).
+
+The control planes keep their names (`apply-control.sh` is unchanged).
 
 **Worker addresses are not a free choice.** Observability lives outside the
 cluster, and the stores accept telemetry only from a defined range of node
