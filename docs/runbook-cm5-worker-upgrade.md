@@ -21,11 +21,13 @@ What boots them, by Talos version (Image Factory binds the overlay per Talos rel
 | 1.14.1, bare `rpi_5` schematic | v0.2.2 | Worked on the soak board | soaked from SD, 2026-09-25 (`docs/investigation-2026-09-cm5-upstream-talos.md`) |
 | 1.14.4, bare `rpi_5` schematic | | **Boot-looped on some carriers**: the switch to 1.8 V SDR104 fails and the card never appears | zagreus bring-up, 2026-10 (`bootstrap/zagreus/README.md`) |
 | 1.14.4, `worker-cm5.schematic.yaml` (`03fea4ec…`) | | **Works**: the SD stays at 3.3 V High Speed | zagreus's CM5s (2026-10) |
-| 1.14.5, `worker-cm5.schematic.yaml` | v0.2.2 | **Works**, including warm reboots | every athena CM5 worker, in-place upgrade plus three warm reboots each |
-| 1.14.7, `worker-cm5.schematic.yaml` | | **Pinned, not yet run** on a CM5 here. Change this row once the first node has done its in-place upgrade and three warm reboots | pin verified 2026-12-08 |
+| 1.14.5, `worker-cm5.schematic.yaml` (`03fea4ec…`) | v0.2.2 | **Works**, including warm reboots | every athena CM5 worker, in-place upgrade plus three warm reboots each |
+| 1.14.7, `worker-cm5.schematic.yaml` (`b7f02f6c…`, shared with zagreus) | | **Works**, including warm reboots | every athena CM5 worker, in-place upgrade plus three warm reboots each, 2026-12-09 |
 
 `03fea4ec…` is the `rpi_5` overlay plus the kernel argument `sdhci.debug_quirks2=4`, with no
 extensions. Why the bare schematic boots on some boards and not others was not established.
+`b7f02f6c…`, which athena shares with zagreus from 1.14.7, adds a fan GPIO hog and one
+usb-storage quirk; each does nothing where no fan or enclosure is fitted (the schematic file says why).
 
 Two installer defaults are wrong for these boards, so **always pass `--image`** to
 `talosctl upgrade`:
@@ -66,8 +68,8 @@ the public/private split in `AGENTS.md`. Update it there after each rebuild.
 
 | | |
 |---|---|
-| Schematic | `bootstrap/talos/worker-cm5.schematic.yaml` → `03fea4eca3bc739a71e1f327c381ebad9eb1cfe28b12d574ee670b201b052b32` |
-| Installer (in `worker.template.yaml`) | `factory.talos.dev/metal-installer/03fea4eca3bc739a71e1f327c381ebad9eb1cfe28b12d574ee670b201b052b32@sha256:d1c3b25a93a83791da787cc2737aa8d56c86fa3b88f1bbc01359fb108c3b2f00` (v1.14.7) |
+| Schematic | `bootstrap/talos/worker-cm5.schematic.yaml` → `b7f02f6cadf2c92bf3a7e11a615181c783522b51744f8082f743a4b79d3f5bac` |
+| Installer (in `worker.template.yaml`) | `factory.talos.dev/metal-installer/b7f02f6cadf2c92bf3a7e11a615181c783522b51744f8082f743a4b79d3f5bac@sha256:b7dae9aca7a4ab04b7911d07e226ce642702ca69c40cd8903dfe394c591dccbd` (v1.14.7) |
 | Flash image | the same schematic's v1.14.7 `metal-arm64.raw.xz` from Image Factory (no hash pin: see below) |
 
 **Pin by digest only.** A Talos 1.14.4 node fails `talosctl upgrade --image repo:tag@sha256:…`
@@ -85,8 +87,8 @@ installer tag must resolve to the pinned digest:
 
 ```bash
 curl -fsS -X POST --data-binary @bootstrap/talos/worker-cm5.schematic.yaml \
-  https://factory.talos.dev/schematics                     # id must be 03fea4ec…
-IMG=factory.talos.dev/metal-installer/03fea4eca3bc739a71e1f327c381ebad9eb1cfe28b12d574ee670b201b052b32:v1.14.7
+  https://factory.talos.dev/schematics                     # id must be b7f02f6c…
+IMG=factory.talos.dev/metal-installer/b7f02f6cadf2c92bf3a7e11a615181c783522b51744f8082f743a4b79d3f5bac:v1.14.7
 docker buildx imagetools inspect $IMG | grep Digest        # must equal the pinned digest
 ```
 
@@ -137,7 +139,7 @@ That file points `TALOSCONFIG` at the rendered `talos/talosconfig.yaml`; don't o
 W=<Talos address>; NODE=<Kubernetes node name>   # match $W to INTERNAL-IP in: kubectl get nodes -o wide
 check() {
   talosctl -n $W version                                     # Tag v1.14.7
-  talosctl -n $W get extensions                              # only the virtual "schematic" entry, 03fea4ec…
+  talosctl -n $W get extensions                              # only the virtual "schematic" entry, b7f02f6c…
   talosctl -n $W dmesg | grep -E 'mmc0: new|mmc0:.*(error|-110|timeout)' | tail -3
                                                              # "new high speed …" and no errors
   talosctl -n $W get links end0                              # up
