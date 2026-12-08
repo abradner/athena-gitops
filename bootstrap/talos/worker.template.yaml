@@ -208,10 +208,10 @@ machine:
         # 2026-08-23.
         disk: /dev/mmcblk0 # The disk used for installations.
         # Image Factory schematic worker-cm5.schematic.yaml (03fea4ec…) at
-        # v1.14.5: the rpi_5 overlay plus sdhci.debug_quirks2=4, no
+        # v1.14.7: the rpi_5 overlay plus sdhci.debug_quirks2=4, no
         # extensions. docs/runbook-cm5-worker-upgrade.md, not this line, is
         # how a CM5 worker changes version.
-        # Pinned by digest ONLY. v1.14.5 is the tag, kept here because the ref
+        # Pinned by digest ONLY. v1.14.7 is the tag, kept here because the ref
         # cannot carry it: a Talos 1.14.4 node fails `talosctl upgrade --image
         # repo:tag@sha256:…` ("installer image … not found in containerd
         # store"), while the digest-only form works (bootstrap/zagreus,
@@ -220,7 +220,7 @@ machine:
         # (First installs never read this line: the SD card is flashed with
         # the same schematic's metal-arm64.raw.xz, and install is skipped when
         # booted from disk.) The GPU worker patches override this line.
-        image: factory.talos.dev/metal-installer/03fea4eca3bc739a71e1f327c381ebad9eb1cfe28b12d574ee670b201b052b32@sha256:0c81ee664132e401db9f6a8541556590115d8b71ad0fee24297a674efbd17638 # Allows for supplying the image used to perform the installation.
+        image: factory.talos.dev/metal-installer/03fea4eca3bc739a71e1f327c381ebad9eb1cfe28b12d574ee670b201b052b32@sha256:d1c3b25a93a83791da787cc2737aa8d56c86fa3b88f1bbc01359fb108c3b2f00 # Allows for supplying the image used to perform the installation.
         wipe: false # Indicates if the installation disk should be wiped at installation time.
         grubUseUKICmdline: true # Indicates if legacy GRUB bootloader should use kernel cmdline from the UKI instead of building it on the host.
         

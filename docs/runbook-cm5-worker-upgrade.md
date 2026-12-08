@@ -22,6 +22,7 @@ What boots them, by Talos version (Image Factory binds the overlay per Talos rel
 | 1.14.4, bare `rpi_5` schematic | | **Boot-looped on some carriers**: the switch to 1.8 V SDR104 fails and the card never appears | zagreus bring-up, 2026-10 (`bootstrap/zagreus/README.md`) |
 | 1.14.4, `worker-cm5.schematic.yaml` (`03fea4ec…`) | | **Works**: the SD stays at 3.3 V High Speed | zagreus's CM5s (2026-10) |
 | 1.14.5, `worker-cm5.schematic.yaml` | v0.2.2 | **Works**, including warm reboots | every athena CM5 worker, in-place upgrade plus three warm reboots each |
+| 1.14.7, `worker-cm5.schematic.yaml` | | **Pinned, not yet run** on a CM5 here. Change this row once the first node has done its in-place upgrade and three warm reboots | pin verified 2026-12-08 |
 
 `03fea4ec…` is the `rpi_5` overlay plus the kernel argument `sdhci.debug_quirks2=4`, with no
 extensions. Why the bare schematic boots on some boards and not others was not established.
@@ -66,8 +67,8 @@ the public/private split in `AGENTS.md`. Update it there after each rebuild.
 | | |
 |---|---|
 | Schematic | `bootstrap/talos/worker-cm5.schematic.yaml` → `03fea4eca3bc739a71e1f327c381ebad9eb1cfe28b12d574ee670b201b052b32` |
-| Installer (in `worker.template.yaml`) | `factory.talos.dev/metal-installer/03fea4eca3bc739a71e1f327c381ebad9eb1cfe28b12d574ee670b201b052b32@sha256:0c81ee664132e401db9f6a8541556590115d8b71ad0fee24297a674efbd17638` (v1.14.5) |
-| Flash image | the same schematic's v1.14.5 `metal-arm64.raw.xz` from Image Factory (no hash pin: see below) |
+| Installer (in `worker.template.yaml`) | `factory.talos.dev/metal-installer/03fea4eca3bc739a71e1f327c381ebad9eb1cfe28b12d574ee670b201b052b32@sha256:d1c3b25a93a83791da787cc2737aa8d56c86fa3b88f1bbc01359fb108c3b2f00` (v1.14.7) |
+| Flash image | the same schematic's v1.14.7 `metal-arm64.raw.xz` from Image Factory (no hash pin: see below) |
 
 **Pin by digest only.** A Talos 1.14.4 node fails `talosctl upgrade --image repo:tag@sha256:…`
 with "installer image … not found in containerd store" after pulling it; the digest-only form
@@ -85,7 +86,7 @@ installer tag must resolve to the pinned digest:
 ```bash
 curl -fsS -X POST --data-binary @bootstrap/talos/worker-cm5.schematic.yaml \
   https://factory.talos.dev/schematics                     # id must be 03fea4ec…
-IMG=factory.talos.dev/metal-installer/03fea4eca3bc739a71e1f327c381ebad9eb1cfe28b12d574ee670b201b052b32:v1.14.5
+IMG=factory.talos.dev/metal-installer/03fea4eca3bc739a71e1f327c381ebad9eb1cfe28b12d574ee670b201b052b32:v1.14.7
 docker buildx imagetools inspect $IMG | grep Digest        # must equal the pinned digest
 ```
 
@@ -135,7 +136,7 @@ That file points `TALOSCONFIG` at the rendered `talos/talosconfig.yaml`; don't o
 ```bash
 W=<Talos address>; NODE=<Kubernetes node name>   # match $W to INTERNAL-IP in: kubectl get nodes -o wide
 check() {
-  talosctl -n $W version                                     # Tag v1.14.5
+  talosctl -n $W version                                     # Tag v1.14.7
   talosctl -n $W get extensions                              # only the virtual "schematic" entry, 03fea4ec…
   talosctl -n $W dmesg | grep -E 'mmc0: new|mmc0:.*(error|-110|timeout)' | tail -3
                                                              # "new high speed …" and no errors
@@ -188,7 +189,7 @@ before starting.
 2. **Drain and shut down:** `kubectl drain $NODE --ignore-daemonsets --delete-emptydir-data`,
    then `talosctl -n $W shutdown`. Swap the card and power on.
 3. **Maintenance-mode checks** (`--insecure`): `talosctl -n $W version --insecure` shows
-   v1.14.5; `get disks --insecure` shows both the SD card and the NVMe; `dmesg` shows the SD at
+   v1.14.7; `get disks --insecure` shows both the SD card and the NVMe; `dmesg` shows the SD at
    High Speed with no errors.
 4. **Clear the NVMe** if it still carries an old layout (an Optane from before the EPHEMERAL move does):
    `talosctl -n $W wipe disk nvme0n1 --insecure`. This is the step that puts EPHEMERAL on the
