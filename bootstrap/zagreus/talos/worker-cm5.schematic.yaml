@@ -4,6 +4,9 @@
 # A changed file means a new id: update install.image in controlplane.template.yaml
 # and worker.template.yaml, and the flash image the README names.
 #
+# athena's CM5 workers boot the same image: keep bootstrap/talos/worker-cm5.schematic.yaml
+# identical to this file.
+#
 # The official sbc-raspberrypi rpi_5 overlay and one kernel argument, no
 # extensions. sdhci.debug_quirks2=4 (SDHCI_QUIRK2_NO_1_8_V) keeps the SD card at
 # 3.3 V High Speed. Without it, on some CM5 carriers, mainline's sdhci voltage
