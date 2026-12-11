@@ -33,7 +33,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: migrate
-          image: ghcr.io/simplytics/spoor-portal:sha-ee05480338629f84580c781ebd6ed5ad252f459c
+          image: ghcr.io/simplytics/spoor-portal:sha-e5ceca1083e4ec802f661e6d11cf9759a7d806b8
           imagePullPolicy: IfNotPresent
           command: ["bin/rails", "db:migrate"]
           # The portal's environment: Rails boots it in full, and production
@@ -130,7 +130,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: migrate
-          image: ghcr.io/simplytics/spoor-portal:sha-ee05480338629f84580c781ebd6ed5ad252f459c
+          image: ghcr.io/simplytics/spoor-portal:sha-e5ceca1083e4ec802f661e6d11cf9759a7d806b8
           imagePullPolicy: IfNotPresent
           command: ["ruby", "/repo/infra/clickhouse/bin/migrate"]
           env:
