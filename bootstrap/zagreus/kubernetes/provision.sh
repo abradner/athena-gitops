@@ -9,8 +9,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# Keep in step with athena's bootstrap/kubernetes/provision.sh.
-CILIUM_VERSION="1.19.4"
+# zagreus takes a new Cilium before athena does; the Argo CD version stays in
+# step with athena's bootstrap/kubernetes/provision.sh.
+# Linux 7.2 and later (Talos 1.15) needs Cilium 1.19.8 or later: older agents
+# crash at startup with "failed to probe helper ... FnSetRetval"
+# (cilium/cilium#48016).
+CILIUM_VERSION="1.19.11"
 ARGOCD_CHART_VERSION="9.7.1"
 
 context="$(kubectl config current-context)"
