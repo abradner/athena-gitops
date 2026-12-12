@@ -88,8 +88,10 @@ waits on the same reachable frontend as spritz's.
 | File | Differs because |
 |---|---|
 | `cloudflared/deployments.yaml` | the connectors are held at **0** (§3). Derived from the primary's file, replicas excepted |
-| `core/shared-from-primary.yaml` | tunnel config, credentials and the redirect route, read straight from the primary's paths |
+| `cloudflared/config.yaml` | tunnel rules, dialling this zone's tunnel Gateway. Derived copy |
+| `core/shared-from-primary.yaml` | tunnel credentials and the redirect route, read straight from the primary's paths |
 | `core/gateway.yaml`, `core/certificates.yaml` | production listeners only. Derived copies |
+| `core/gateway-tunnel.yaml`, `core/tunnel-routes.yaml` | the tunnel's own Gateway, and copies of the production routes attached to it |
 | `core/observability.yaml` | `cluster: boreas` on every series, remote-written to the out-of-cluster tier |
 | `core/external-secrets.yaml`, `secret-store/` | the same vault, this zone's own service-account token. The store has its own Application with retries, because on the first sync it was applied before ESO's webhook answered |
 | `core/cloudflare-tokens.yaml` | this zone's own DNS-01 tokens, under the Secret names the shared issuers use, so each zone's credential can be scoped and revoked separately |

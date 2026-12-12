@@ -1,0 +1,155 @@
+# DERIVED COPIES of the production HTTPRoutes in cluster/apps, attached to this
+# zone's tunnel Gateway (gateway-tunnel.yaml). The originals are shared with
+# the primary, which does not have that Gateway yet, so they cannot name it.
+# Change a hostname, path or backend there and here together. When the primary
+# gets the same Gateway, the originals name it and this file goes away.
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: chuvar-tunnel
+  namespace: asn-production
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  parentRefs:
+    - name: homelab-tunnel
+      namespace: default
+      sectionName: https-tunnel
+  hostnames:
+    - "chuvar.ai"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: chuvar-web
+          port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: counta-tunnel
+  namespace: asn-production
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  parentRefs:
+    - name: homelab-tunnel
+      namespace: default
+      sectionName: https-tunnel
+  hostnames:
+    - "counta.click"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: counta-web
+          port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: crm-tunnel
+  namespace: asn-production
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  parentRefs:
+    - name: homelab-tunnel
+      namespace: default
+      sectionName: https-tunnel
+  hostnames:
+    - "inbox.simplytics.ai"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: crm-web
+          port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mcg-tunnel
+  namespace: asn-production
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  parentRefs:
+    - name: homelab-tunnel
+      namespace: default
+      sectionName: https-tunnel
+  hostnames:
+    - "mcg.rest"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: mcg-web
+          port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: spritz-tunnel
+  namespace: spritz-production
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  parentRefs:
+    - name: homelab-tunnel
+      namespace: default
+      sectionName: https-tunnel
+  hostnames:
+    - "rabalex.wedding"
+  rules:
+    # No backend on purpose: this path is refused, as in the original.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/transcoder
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: spritz-web
+          port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: spritz-marketing-tunnel
+  namespace: spritz-production
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  parentRefs:
+    - name: homelab-tunnel
+      namespace: default
+      sectionName: https-tunnel
+  hostnames:
+    - "spritz.events"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/
+      backendRefs:
+        - name: spritz-web
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: spritz-marketing
+          port: 80
