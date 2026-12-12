@@ -1,0 +1,66 @@
+---
+# The tunnel's own Gateway: one listener with no hostname, reached only by the
+# cloudflared connectors. It replaces the https-tunnel listener on
+# homelab-gateway (gateway.yaml).
+#
+# Why not a listener on homelab-gateway, as on the primary: Cilium 1.19.6 gave
+# each port its own route table, but a listener with no hostname still loses
+# every host that another HTTPS listener on the SAME Gateway names, whatever
+# the port. On 1.19.11 every host answered 404 there while the Gateway and its
+# routes stayed Accepted. 1.20.5 has the same code; the fix is on Cilium's
+# main branch only. With a Gateway of its own there is no other listener to
+# lose them to.
+#
+# A route is served here only if it names this Gateway in parentRefs
+# (tunnel-routes.yaml). Never attach an internal-only host.
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: cilium-tunnel
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  controllerName: io.cilium/gateway-controller
+  description: Cilium, generated Service without NodePorts (tunnel Gateway)
+  parametersRef:
+    group: cilium.io
+    kind: CiliumGatewayClassConfig
+    name: tunnel
+    namespace: default
+---
+# Cilium offers only LoadBalancer or NodePort here, so this Gateway gets an
+# address it does not need. Without NodePorts it answers on that address and
+# its ClusterIP only.
+apiVersion: cilium.io/v2alpha1
+kind: CiliumGatewayClassConfig
+metadata:
+  name: tunnel
+  namespace: default
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  service:
+    type: LoadBalancer
+    allocateLoadBalancerNodePorts: false
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: homelab-tunnel
+  namespace: default
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  gatewayClassName: cilium-tunnel
+  listeners:
+    - name: https-tunnel
+      port: 8443
+      protocol: HTTPS
+      allowedRoutes:
+        namespaces:
+          from: All
+      tls:
+        mode: Terminate
+        certificateRefs:
+          # cloudflared sends SNI tunnel.athena.asn.casa and verifies this.
+          - name: athena-wildcard-tls

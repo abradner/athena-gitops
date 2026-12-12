@@ -1,6 +1,7 @@
 # DERIVED COPY of the Deployments in cluster/core/cloudflared/deployments.yaml,
-# with replicas: 0. Move them together: an image bump or a probe change there
-# belongs here too in the same commit. The primary's comments apply unchanged
+# with replicas: 0 and this zone's own config (config.yaml). Move them
+# together: an image bump or a probe change there belongs here too in the same
+# commit. The primary's comments apply unchanged
 # and are kept in that file only.
 #
 # The primary's PodDisruptionBudgets are left out: with zero replicas a
@@ -93,7 +94,7 @@ spec:
       volumes:
         - name: config
           configMap:
-            name: cloudflared-config
+            name: cloudflared-config-boreas
         - name: creds
           secret:
             secretName: cloudflared-personal
@@ -183,7 +184,7 @@ spec:
       volumes:
         - name: config
           configMap:
-            name: cloudflared-config
+            name: cloudflared-config-boreas
         - name: creds
           secret:
             secretName: cloudflared-simplytics

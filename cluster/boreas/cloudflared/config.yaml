@@ -1,0 +1,31 @@
+---
+# DERIVED COPY of cluster/core/cloudflared/config.yaml. One line differs: the
+# last rule dials this zone's tunnel Gateway (../core/gateway-tunnel.yaml)
+# instead of homelab-gateway. Change the deny rules there and here together;
+# the reasons for each are kept in that file only. This copy goes away when
+# the primary gets the same Gateway.
+#
+# Its own name, because boreas-cloudflared-config still syncs the primary's
+# cloudflared-config into this namespace.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cloudflared-config-boreas
+  namespace: cloudflared
+data:
+  config.yaml: |
+    no-autoupdate: true
+    metrics: 0.0.0.0:2000
+    originRequest:
+      connectTimeout: 10s
+      tlsTimeout: 10s
+      keepAliveTimeout: 60s
+      originServerName: tunnel.athena.asn.casa
+    ingress:
+      - hostname: "*.asn.casa"
+        service: http_status:404
+      - hostname: "asn.casa"
+        service: http_status:404
+      - path: "^/api/transcoder"
+        service: http_status:404
+      - service: https://cilium-gateway-homelab-tunnel.default.svc.cluster.local:8443
