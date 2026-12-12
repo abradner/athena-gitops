@@ -19,6 +19,10 @@ spec:
   - name: homelab-gateway
     namespace: default
     sectionName: https-tunnel
+  # The tunnel's own Gateway (cluster/core/networking/gateway-tunnel.yaml).
+  - name: homelab-tunnel
+    namespace: default
+    sectionName: https-tunnel
   hostnames:
   # Change this to whatever FQDN you are pointing at HAProxy!
   - "hello.bradner.net" 

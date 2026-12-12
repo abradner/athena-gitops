@@ -117,6 +117,10 @@ spec:
     - name: homelab-gateway
       namespace: default
       sectionName: https-tunnel
+    # The tunnel's own Gateway (cluster/core/networking/gateway-tunnel.yaml).
+    - name: homelab-tunnel
+      namespace: default
+      sectionName: https-tunnel
   hostnames:
     - "pmn-system-docs.alexbradner.dev"
   rules:
@@ -142,6 +146,10 @@ metadata:
 spec:
   parentRefs:
     - name: homelab-gateway
+      namespace: default
+      sectionName: https-tunnel
+    # The tunnel's own Gateway (cluster/core/networking/gateway-tunnel.yaml).
+    - name: homelab-tunnel
       namespace: default
       sectionName: https-tunnel
   hostnames:
