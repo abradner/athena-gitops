@@ -134,14 +134,15 @@ spec:
               sleep:
                 seconds: 10
           # /up and /ready are exempt from host authorisation and need no Host
-          # header. /ready (spoor d58eb0f+) reports a background check of
-          # Postgres AND ClickHouse; /up only that Rails booted. The check
-          # starts on the first /ready request, so a new pod's first probe
-          # answers 503 and the next (10 s later) 200: ready ~15 s after start.
-          # failureThreshold 3 (the default, stated) rides out two misses.
-          # A ClickHouse-only outage takes the whole portal out of rotation,
-          # though only its analytics need ClickHouse. Liveness stays on /up
-          # so a dependency outage never restarts pods.
+          # header. /ready reports a background check of Postgres; /up only
+          # that Rails booted. The check starts on the first /ready request,
+          # so a new pod's first probe answers 503 and the next (10 s later)
+          # 200: ready ~15 s after start. failureThreshold 3 (the default,
+          # stated) rides out two misses.
+          # ClickHouse is checked too but does not gate (spoor#101, image
+          # e5ceca1 and later): only analytics need it, so its outage leaves
+          # the portal in rotation. An older image gates on both. Liveness
+          # stays on /up so a dependency outage never restarts pods.
           readinessProbe:
             httpGet:
               path: /ready
