@@ -79,7 +79,7 @@ jobs:
 
       - uses: azure/setup-helm@v5
         with:
-          version: v4.3.1
+          version: v4.3.3
 
       # Six of the chart repos (all on github.io) serve their chart tarballs
       # from GitHub release assets, which can be down for hours while GitHub
