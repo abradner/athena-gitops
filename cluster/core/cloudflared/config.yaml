@@ -2,28 +2,24 @@
 # Tunnel ingress rules. One catch-all forwarding rule, deliberately; the two
 # rules ahead of it deny the internal zone.
 #
-# Every public hostname already has an HTTPRoute attached to homelab-gateway,
-# so the tunnel does not need to know the hostname list — it hands whatever
-# arrives to the Gateway and the Gateway dispatches on the Host header. Adding
-# a site later is one DNS record and no change here. A per-hostname rule list
-# would have to be kept in step with gateway.yaml by hand, and would fail
-# silently for anything missing from it.
+# Every tunnel hostname has an HTTPRoute attached to homelab-tunnel, the
+# tunnel's own Gateway (cluster/core/networking/gateway-tunnel.yaml), so the
+# tunnel does not need to know the hostname list — it hands whatever arrives
+# to the Gateway and the Gateway dispatches on the Host header. Adding a site
+# later is one parentRef on its route and one DNS record, and no change here.
+# A per-hostname rule list would have to be kept in step with the routes by
+# hand, and would fail silently for anything missing from it.
 #
-# The catch is TLS. cloudflared presents SNI from originServerName, and the
-# Gateway selects a listener by SNI: a request for spritz.events arriving with
-# SNI "cilium-gateway-homelab-gateway.default.svc" matches no listener at all.
-# Hence the dedicated port-8443 listener on the Gateway, which sets no hostname
-# and serves the *.athena.asn.casa wildcard certificate. cloudflared verifies
-# that certificate properly — no noTLSVerify.
+# TLS: cloudflared presents one SNI for every site, originServerName, so that
+# Gateway's only listener (port 8443) sets no hostname and serves the
+# *.athena.asn.casa wildcard certificate. cloudflared verifies that certificate
+# properly — no noTLSVerify.
 #
-# The listener serves EVERY hostname this Gateway knows about, including the
-# internal ones — measured 2026-09-04 on Cilium v1.19.4, not assumed; see
-# gateway.yaml for the numbers and the command to re-check after an upgrade.
-# The second parentRef on the public routes does not gate anything.
-#
-# That makes the deny rule below the ONLY thing keeping internal hostnames off
-# the tunnel. It is load-bearing and single. Treat any change to it as a
-# change to a security boundary, and re-run the ingress-rule check below.
+# The listener serves every hostname whose route names that Gateway, whatever
+# sectionName says. Internal routes never name it, so they answer 404 there.
+# The deny rule below is the second layer, for the day one is attached by
+# mistake. Treat any change to it as a change to a security boundary, and
+# re-run the ingress-rule check below.
 #
 # 8443 is deliberately not the same port HAProxy forwards; nothing outside the
 # cluster is expected to reach it.
@@ -105,4 +101,4 @@ data:
       #   => Matched rule #3        (the catch-all)
       - path: "^/api/transcoder"
         service: http_status:404
-      - service: https://cilium-gateway-homelab-gateway.default.svc.cluster.local:8443
+      - service: https://cilium-gateway-homelab-tunnel.default.svc.cluster.local:8443
