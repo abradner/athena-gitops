@@ -47,7 +47,8 @@
 #     new node once by hand; see the runbook.
 #
 # Talos 1.14 deprecates machine.nodeLabels/nodeTaints/install in favour of
-# separate documents. These fields are correct for 1.13.
+# separate documents. 1.14 still accepts these fields (the node runs 1.14.8
+# with them).
 machine:
     install:
         # The base template names the arm workers' SD card (/dev/mmcblk0).
@@ -57,10 +58,11 @@ machine:
             $patch: delete
         diskSelector:
             size: <= 40GB
-        # Image Factory schematic: worker-gpu-vm.schematic.yaml. The plain
-        # (non-Secure-Boot) installer, which is the one to `talosctl upgrade`
-        # with (bump the tag only).
-        image: factory.talos.dev/metal-installer/c1088994705061689fa45e19fbb41294f58c89191c3eb9d5c4ce9c8d960a9cf3:v1.13.11
+        # Image Factory schematic: worker-gpu-vm.schematic.yaml, at v1.14.8.
+        # The plain (non-Secure-Boot) installer, which is the one to
+        # `talosctl upgrade` with. Pinned by digest ONLY: a tag@digest ref
+        # fails `talosctl upgrade` on 1.14.4+ (docs/runbook-cm5-worker-upgrade.md).
+        image: factory.talos.dev/metal-installer/c1088994705061689fa45e19fbb41294f58c89191c3eb9d5c4ce9c8d960a9cf3@sha256:f539fa21053dc03ffa5204faf31592f040159ff8bac40ea4ce3e0f5a416008a2
     nodeLabels:
         spritz.dev/gpu: intel
     nodeTaints:

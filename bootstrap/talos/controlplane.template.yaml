@@ -197,11 +197,11 @@ machine:
     # Used to provide instructions for installations.
     install:
         disk: /dev/sda # The disk used for installations.
-        # Image Factory's empty schematic (376567…, no extensions) at v1.14.7,
+        # Image Factory's empty schematic (376567…, no extensions) at v1.14.8,
         # pinned by digest only (see worker.template.yaml for why). The
         # control planes are generic arm64 VMs; ghcr.io/siderolabs/installer
         # is not published from 1.14. Always pass --image to talosctl upgrade.
-        image: factory.talos.dev/metal-installer/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba@sha256:c2ea1eb57a282dc4b147a4fca59efa43dc493f463c3f25f893aae2b56cf7aa81 # Allows for supplying the image used to perform the installation.
+        image: factory.talos.dev/metal-installer/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba@sha256:7d226f055d7d7ef57d3334960fa770a0e88f385442c3c3bae2bca86b258c4b5d # Allows for supplying the image used to perform the installation.
         wipe: false # Indicates if the installation disk should be wiped at installation time.
         grubUseUKICmdline: true # Indicates if legacy GRUB bootloader should use kernel cmdline from the UKI instead of building it on the host.
         
