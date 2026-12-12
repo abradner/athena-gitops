@@ -35,9 +35,9 @@
 #     key. Without it an empty key is written over the good one, and the
 #     ExternalSecret still reads Ready. That error here means the attached
 #     .pem holds no RSA PRIVATE KEY block. (It replaced the `fail` function,
-#     which ESO 2.12 removed.) With missingkey=error and the provider erroring on an unknown name, a missing
-#     attachment fails too. Any of these stops the sync instead of handing
-#     ARC a bad credential.
+#     which ESO 2.12 removed.) With missingkey=error and the provider
+#     erroring on an unknown name, a missing attachment fails too. Any of
+#     these stops the sync instead of handing ARC a bad credential.
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
