@@ -92,14 +92,14 @@ data:
   WRITING_ASSISTANT_SOURCE_MAX_CHARS: "2000"
   # The provider's token budget for an answer: ordinary, and one long polish.
   # The caps below hold it at the dearest price until the answer is in.
-  WRITING_ASSISTANT_MAX_OUTPUT_TOKENS: "4000"
+  WRITING_ASSISTANT_MAX_OUTPUT_TOKENS: "5000"
   WRITING_ASSISTANT_LONG_POLISH_MAX_OUTPUT_TOKENS: "10000"
   WRITING_ASSISTANT_PROVIDER_TIMEOUT_SECONDS: "120"
   # Extra time the browser waits on top of that, for the job to be picked up.
   WRITING_ASSISTANT_QUEUE_GRACE_SECONDS: "60"
   # Per account per UTC day, and per occasion in total. Each MICROS cap must
-  # cover what one long polish reserves, or the app does not boot: about
-  # 830000 ($0.83) at these values. To set a smaller cap, lower
+  # cover what one long note reserves, or the app does not boot: about
+  # 1030000 ($1.03) at these values. To set a smaller cap, lower
   # LONG_POLISH_MAX_OUTPUT_TOKENS (and MAX_DRAFT_CHARS with it) first.
   WRITING_ASSISTANT_DAILY_REQUESTS: "100"
   WRITING_ASSISTANT_DAILY_MICROS: "2000000"
@@ -111,6 +111,16 @@ data:
   # (16000000 steps is a couple of seconds in a job).
   WRITING_ASSISTANT_EDIT_DISTANCE_TEXT_CHARS: "4000"
   WRITING_ASSISTANT_EDIT_DISTANCE_MAX_STEPS: "16000000"
+  # What each version says it changed: how many points, and how long each is.
+  WRITING_ASSISTANT_CHANGE_POINTS: "3"
+  WRITING_ASSISTANT_CHANGE_POINT_MAX_CHARS: "80"
+  # Steering ("Refine this one", "None of these, try again"): the most rounds
+  # on one note, and the longest line a writer may add to a refine.
+  WRITING_ASSISTANT_MAX_ROUNDS: "6"
+  WRITING_ASSISTANT_WISH_MAX_CHARS: "200"
+  # A version meant to keep the note's length is not offered when it comes
+  # back under this percentage of it: it was summarised or cut off.
+  WRITING_ASSISTANT_MIN_KEPT_PERCENT: "60"
   # Where guest email may go outside production (PersonalNotes::MailGuard).
   # Personal notes and Save the Date (SaveTheDateDeliveryJob) both read it.
   # Staging sends REAL email and, after a refresh from production, holds real
