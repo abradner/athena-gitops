@@ -272,7 +272,7 @@ spec:
       data:
         github_app_id: '{{ .github_app_id }}'
         github_app_installation_id: '{{ .github_app_installation_id }}'
-        github_app_private_key: '{{ $k := .github_app_private_key_pem | filterPEM "RSA PRIVATE KEY" }}{{ if not $k }}{{ fail "the .pem attached to simplytics-arc-github-app holds no RSA PRIVATE KEY block" }}{{ end }}{{ $k }}'
+        github_app_private_key: '{{ $k := .github_app_private_key_pem | filterPEM "RSA PRIVATE KEY" }}{{ $_ := index $k 0 }}{{ $k }}'
   data:
     - secretKey: github_app_id
       remoteRef: {key: simplytics-arc-github-app/github_app_id}
