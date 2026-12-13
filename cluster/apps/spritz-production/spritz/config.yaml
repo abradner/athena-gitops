@@ -178,3 +178,25 @@ data:
   # Set explicitly rather than deleted: Whatsapp.enabled? is opt-out, so an
   # absent key means on.
   WHATSAPP_ENABLED: "false"
+  # The message outbox's limits (spritz config/initializers/
+  # messaging_outbox.rb, abradner/spritz fix/whatsapp-outbox-hardening).
+  # REQUIRED at boot, whether or not WhatsApp is on, by app images from that
+  # PR onward, in every process; older images ignore them, so they land
+  # BEFORE the image. Pods read them at start: restart after a change.
+  # BATCH_SIZE: the most messages one drain run sends; its Temporal timeout
+  # is derived from it. SETTLE: how long a message waits so a household's
+  # other seats can share it. RETRY: how long before a send Meta turned away
+  # is tried again. THANK_YOU: an RSVP older than this many days gets no
+  # thank-you.
+  MESSAGING_OUTBOX_BATCH_SIZE: "20"
+  MESSAGING_OUTBOX_SETTLE_SECONDS: "30"
+  MESSAGING_OUTBOX_RETRY_SECONDS: "300"
+  MESSAGING_THANK_YOU_MAX_AGE_DAYS: "14"
+  # How long one call may take: to the provider (connecting, then again to
+  # send; and to answer), and to Temporal when a journey hands over a message.
+  # A batch's time limit is derived from the first two. The app refuses to
+  # boot if one provider call could outlast the 30 s a stopping pod is given
+  # (twice CONNECT plus READ may be at most 25).
+  MESSAGING_PROVIDER_CONNECT_TIMEOUT_SECONDS: "5"
+  MESSAGING_PROVIDER_READ_TIMEOUT_SECONDS: "10"
+  MESSAGING_TEMPORAL_RPC_TIMEOUT_SECONDS: "5"
