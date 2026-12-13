@@ -190,6 +190,10 @@ spec:
       sectionName: https-tunnel
   hostnames:
     - "rabalex.wedding"
+    # The guest host. Reached through the tunnel, whose Gateway sets no
+    # hostname, so it needs no listener or certificate here. Until GUEST_HOST
+    # names it (config.yaml), the app redirects it to CANONICAL_HOST.
+    - "spritz.rsvp"
   rules:
     # The video transcoder's API is cluster-internal (abradner/spritz deploy
     # gate G7): the transcoder calls the spritz-web Service directly and never
