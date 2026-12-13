@@ -88,8 +88,7 @@ waits on the same reachable frontend as spritz's.
 | File | Differs because |
 |---|---|
 | `cloudflared/deployments.yaml` | the connectors are held at **0** (§3). Derived from the primary's file, replicas excepted |
-| `cloudflared/config.yaml` | tunnel rules, dialling this zone's tunnel Gateway. Derived copy |
-| `core/shared-from-primary.yaml` | tunnel credentials and the redirect route, read straight from the primary's paths |
+| `core/shared-from-primary.yaml` | tunnel config, credentials and the redirect route, read straight from the primary's paths |
 | `core/gateway.yaml`, `core/certificates.yaml` | production listeners only. Derived copies |
 | `core/gateway-tunnel.yaml` | the tunnel's own Gateway, without the primary's pinned address. Derived copy |
 | `core/readiness-reader.yaml` | a read-only identity for the failover-readiness check, which runs outside the cluster: lists ExternalSecrets, Applications, Certificates and HTTPRoutes, reads the tunnel Gateway, and no Secret |
