@@ -144,6 +144,8 @@ class FakeKube:
         self.apps = {}
         self.ers = {}
         self.cms = {}
+        self.external_secrets = []  # None: the API is not installed
+        self.external_secret_reads = 0
         self.on_write = None
         # The taints the node controller and Cilium add, as on the live
         # cluster (6 Nov 2026, three sleeping nodes): unschedulable for a
@@ -279,6 +281,9 @@ class FakeKube:
         m = re.fullmatch(r"/api/v1/namespaces/([^/]+)/configmaps/([^/]+)", p)
         if m:
             return copy.deepcopy(self.cms.get((m.group(1), m.group(2))))
+        if p == "/apis/external-secrets.io/v1/externalsecrets":
+            self.external_secret_reads += 1
+            return None if self.external_secrets is None else {"items": copy.deepcopy(self.external_secrets)}
         raise AssertionError(f"unexpected GET {path}")
 
     def _record(self, verb, path, body):
@@ -2316,6 +2321,135 @@ class QueueWatchdog(unittest.TestCase):
         self.assertTrue(text.endswith("\n"))
         for line in text.splitlines():
             self.assertRegex(line, r'^(# (HELP|TYPE) \w+ .+|\w+(\{set="[a-z0-9-]+"\})? \d+)$')
+
+
+class SecretMetrics(unittest.TestCase):
+    """13 Dec 2026: external-secrets 2.15.0 dropped the template function the
+    GitHub App secrets used. The Secrets kept their old value and nothing
+    said so. The waker publishes each ExternalSecret's state for an alert."""
+
+    def es(self, r, name="arc-github-app", ready="True", age=60, every="24h", ns="arc-builders", **spec):
+        conds = [] if ready is None else [{"type": "Ready", "status": ready, "reason": "SecretSyncedError"}]
+        status = {"conditions": conds}
+        if age is not None:
+            status["refreshTime"] = iso(r.clock() - age)
+        r.kube.external_secrets.append({"metadata": {"name": name, "namespace": ns},
+                                        "spec": {"refreshInterval": every, **spec}, "status": status})
+
+    def text(self, r):
+        cm = r.kube.cms.get(("node-power", "waker-metrics"))
+        return None if cm is None else cm["data"].get(w.SECRET_METRIC_FILE)
+
+    def value(self, text, metric, name, ns="arc-builders"):
+        m = re.search(rf'^{metric}{{secret_namespace="{ns}",externalsecret="{name}"}} (\d+)$', text, re.M)
+        self.assertIsNotNone(m, f"{metric} {ns}/{name} missing from:\n{text}")
+        return int(m.group(1))
+
+    def test_ready_and_not_ready(self):
+        r = Rig()
+        self.es(r, "broken", ready="False")  # as arc-github-app was: last good sync hours ago
+        self.es(r, "fine")
+        self.es(r, "unknown", ready="Unknown")
+        self.es(r, "new", ready=None, age=None)  # never reconciled
+        r.tick()
+        t = self.text(r)
+        got = {n: self.value(t, "zagreus_externalsecret_ready", n) for n in ("broken", "fine", "unknown", "new")}
+        self.assertEqual(got, {"broken": 0, "fine": 1, "unknown": 0, "new": 0})
+        self.assertRegex(t, r"(?m)^zagreus_externalsecrets 4$")
+        self.assertRegex(t, r"(?m)^zagreus_externalsecrets_sampled_timestamp_seconds \d+$")
+
+    def test_same_name_in_two_namespaces(self):
+        r = Rig()
+        self.es(r, ns="arc-runners")
+        self.es(r, ns="arc-builders", ready="False")
+        r.tick()
+        t = self.text(r)
+        self.assertEqual(self.value(t, "zagreus_externalsecret_ready", "arc-github-app", "arc-runners"), 1)
+        self.assertEqual(self.value(t, "zagreus_externalsecret_ready", "arc-github-app", "arc-builders"), 0)
+
+    def test_overdue_shows_a_stopped_operator(self):
+        """With the operator down every Ready stays True: only the missed
+        refresh tells."""
+        r = Rig()
+        self.es(r, "late", age=3 * 3600, every="1h0m0s")
+        self.es(r, "due-later", age=3 * 3600, every="24h")
+        self.es(r, "default-hour", age=2 * 3600)
+        del r.kube.external_secrets[-1]["spec"]["refreshInterval"]
+        r.tick()
+        t = self.text(r)
+        self.assertAlmostEqual(self.value(t, "zagreus_externalsecret_overdue_seconds", "late"), 7200, delta=2)
+        self.assertEqual(self.value(t, "zagreus_externalsecret_overdue_seconds", "due-later"), 0)
+        self.assertAlmostEqual(self.value(t, "zagreus_externalsecret_overdue_seconds", "default-hour"), 3600, delta=2)
+        self.assertEqual(self.value(t, "zagreus_externalsecret_ready", "late"), 1)
+
+    def test_a_secret_with_no_schedule_is_never_overdue(self):
+        r = Rig()
+        self.es(r, "once", age=9e6, every="1h", refreshPolicy="CreatedOnce")
+        self.es(r, "zero", age=9e6, every="0")
+        self.es(r, "zero-s", age=9e6, every="0s")
+        r.tick()
+        t = self.text(r)
+        for n in ("once", "zero", "zero-s"):
+            self.assertEqual(self.value(t, "zagreus_externalsecret_overdue_seconds", n), 0)
+
+    def test_durations(self):
+        for text, want in {"24h": 86400, "1h0m0s": 3600, "45m": 2700, "5m30s": 330, "1.5h": 5400,
+                           "500ms": 0.5, "0": 0, "": 0, None: 0, "1 day": 0, "x5m": 0}.items():
+            self.assertEqual(w.go_seconds(text), want, text)
+
+    def test_unreadable_ages_the_sample_and_never_stops_the_waker(self):
+        r = Rig()
+        self.es(r)
+        r.tick()
+        before = self.text(r)
+        r.kube.fail_get = ["externalsecrets"]
+        with self.assertLogs(w.LOG, "WARNING") as logs:
+            r.tick(advance=120)
+        self.assertEqual(self.text(r), before)  # the sample time has not moved
+        self.assertIn("could not read ExternalSecrets", "\n".join(logs.output))
+        self.assertIn(w.SLOT_METRIC_FILE, r.kube.cms[("node-power", "waker-metrics")]["data"])
+        r.kube.fail_get = []
+        r.kube.external_secrets = None  # the API is gone: not "no secrets, all well"
+        with self.assertLogs(w.LOG, "WARNING"):
+            r.tick(advance=120)
+        self.assertEqual(self.text(r), before)
+
+    def test_a_malformed_one_does_not_stop_the_waker(self):
+        r = Rig()
+        self.es(r)
+        r.kube.external_secrets[0]["status"]["refreshTime"] = "soon"
+        with self.assertLogs(w.LOG, "WARNING"):
+            r.tick()
+        self.assertIsNone(self.text(r))
+
+    def test_at_most_once_a_minute(self):
+        r = Rig()
+        r.tick()
+        r.tick(advance=1)
+        self.assertEqual(r.kube.external_secret_reads, 1)
+        r.tick(advance=61)
+        self.assertEqual(r.kube.external_secret_reads, 2)
+
+    def test_published_while_github_is_unreadable(self):
+        """A broken GitHub App secret is one way GitHub becomes unreadable."""
+        r = Rig()
+        self.es(r, ready="False")
+        r.github.fail = True
+        r.tick()
+        self.assertEqual(self.value(self.text(r), "zagreus_externalsecret_ready", "arc-github-app"), 0)
+
+    def test_observe_mode_writes_nothing(self):
+        r = Rig(mode="observe")
+        self.es(r)
+        r.tick()
+        self.assertIsNone(self.text(r))
+
+    def test_may_list_externalsecrets_and_no_secrets(self):
+        """The names only: no rule anywhere gives the waker Secrets."""
+        with open(os.path.join(os.path.dirname(w.__file__), "waker.yaml")) as f:
+            text = f.read()
+        self.assertIn("resources: [externalsecrets]\n    verbs: [list]\n", text)
+        self.assertNotRegex(text, r"resources: \[[^\]]*\bsecrets\b")
 
 
 class SlotMetrics(unittest.TestCase):
