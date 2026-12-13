@@ -1,0 +1,86 @@
+---
+# The identity of the failover-readiness check: a script outside this cluster
+# that asks, every few minutes, whether this zone could take over now, and
+# says so when it could not. A standby that breaks quietly is found broken on
+# the day it is needed.
+#
+# It may list the four kinds below and read one Gateway. An ExternalSecret
+# names its Secret but holds no value, and this role can read no Secret, no
+# pod and no log. It can change nothing.
+#
+# The token is a long-lived one (a Secret of this type is filled in by the
+# cluster) because its holder is a systemd timer outside the cluster, with
+# nothing to renew a short one. To revoke it, delete the Secret: Argo CD
+# recreates it with a new token.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: boreas-readiness
+  namespace: kube-system
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/service-account-token
+metadata:
+  name: boreas-readiness-token
+  namespace: kube-system
+  annotations:
+    kubernetes.io/service-account.name: boreas-readiness
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: boreas-readiness
+rules:
+  - apiGroups: [external-secrets.io]
+    resources: [externalsecrets]
+    verbs: [list]
+  - apiGroups: [argoproj.io]
+    resources: [applications]
+    verbs: [list]
+  - apiGroups: [cert-manager.io]
+    resources: [certificates]
+    verbs: [list]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: boreas-readiness
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: boreas-readiness
+subjects:
+  - kind: ServiceAccount
+    name: boreas-readiness
+    namespace: kube-system
+---
+# The tunnel Gateway's address and port, and no other Gateway.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: boreas-readiness
+  namespace: default
+rules:
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gateways]
+    resourceNames: [homelab-tunnel]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: boreas-readiness
+  namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: boreas-readiness
+subjects:
+  - kind: ServiceAccount
+    name: boreas-readiness
+    namespace: kube-system
