@@ -77,6 +77,48 @@ data:
   # the job. Turning it on is a runbook (spritz .agents/personal_notes.md,
   # "Turning the history prune on") and Alex's call; this lands it "false".
   PERSONAL_NOTES_PRUNE_ENABLED: "false"
+  # AI writing help's limits (abradner/spritz config/initializers/
+  # writing_assistant.rb): sizes in characters, tokens for the provider's
+  # answer, seconds, and spend in micro-dollars (1000000 = $1).
+  #
+  # ALL REQUIRED at boot by app images from the "10,000-character notes" PR
+  # onward, in every process: a missing key, anything but a positive whole
+  # number, or a set that contradicts itself (answer room too small for the
+  # draft limit, a timeout over half the 15-minute reservation) fails boot
+  # with a message naming the key. Older images ignore them, so this lands
+  # BEFORE the image. Read at boot: restart the app Deployments after a change.
+  #
+  # The longest note any mode takes, and the length above which Polish gives
+  # one version, not three.
+  WRITING_ASSISTANT_MAX_DRAFT_CHARS: "10000"
+  WRITING_ASSISTANT_POLISH_ONE_VERSION_OVER_CHARS: "2000"
+  # How long one suggestion, one question (and how many of those) and one
+  # source (a gift list, RSVP answers) may be. Polish's own answer lengths follow the two above.
+  WRITING_ASSISTANT_SUGGESTION_MAX_CHARS: "600"
+  WRITING_ASSISTANT_QUESTION_MAX_CHARS: "140"
+  WRITING_ASSISTANT_QUESTION_COUNT: "4"
+  WRITING_ASSISTANT_SOURCE_MAX_CHARS: "2000"
+  # The provider's token budget for an answer: ordinary, and one long polish.
+  # The caps below hold it at the dearest price until the answer is in.
+  WRITING_ASSISTANT_MAX_OUTPUT_TOKENS: "4000"
+  WRITING_ASSISTANT_LONG_POLISH_MAX_OUTPUT_TOKENS: "10000"
+  WRITING_ASSISTANT_PROVIDER_TIMEOUT_SECONDS: "120"
+  # Extra time the browser waits on top of that, for the job to be picked up.
+  WRITING_ASSISTANT_QUEUE_GRACE_SECONDS: "60"
+  # Per account per UTC day, and per occasion in total. Each MICROS cap must
+  # cover what one long polish reserves, or the app does not boot: about
+  # 830000 ($0.83) at these values. To set a smaller cap, lower
+  # LONG_POLISH_MAX_OUTPUT_TOKENS (and MAX_DRAFT_CHARS with it) first.
+  WRITING_ASSISTANT_DAILY_REQUESTS: "100"
+  WRITING_ASSISTANT_DAILY_MICROS: "2000000"
+  WRITING_ASSISTANT_OCCASION_REQUESTS: "2000"
+  WRITING_ASSISTANT_OCCASION_MICROS: "20000000"
+  # Scoring a pick against the finished note, for the model experiment: how
+  # much of the note is compared (do not change it while an experiment runs:
+  # its scores would not compare), and the most work one measure may take
+  # (16000000 steps is a couple of seconds in a job).
+  WRITING_ASSISTANT_EDIT_DISTANCE_TEXT_CHARS: "4000"
+  WRITING_ASSISTANT_EDIT_DISTANCE_MAX_STEPS: "16000000"
   # The Host the video transcoder's in-cluster calls arrive on (it calls the
   # web Service by name, http://spritz-web/). abradner/spritz #1093 exempts
   # /api/transcoder/* on exactly this host from the canonical-host redirect
