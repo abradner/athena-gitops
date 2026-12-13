@@ -38,6 +38,12 @@ rules:
   - apiGroups: [""]
     resources: [pods]
     verbs: [list]
+  # Whether each one is in sync, for an alert (README, "Secret metrics"). An
+  # ExternalSecret names its 1Password item and fields and holds no value;
+  # the Secrets themselves stay unreadable here.
+  - apiGroups: [external-secrets.io]
+    resources: [externalsecrets]
+    verbs: [list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -272,7 +278,7 @@ spec:
       data:
         github_app_id: '{{ .github_app_id }}'
         github_app_installation_id: '{{ .github_app_installation_id }}'
-        github_app_private_key: '{{ $k := .github_app_private_key_pem | filterPEM "RSA PRIVATE KEY" }}{{ if not $k }}{{ fail "the .pem attached to simplytics-arc-github-app holds no RSA PRIVATE KEY block" }}{{ end }}{{ $k }}'
+        github_app_private_key: '{{ $k := .github_app_private_key_pem | filterPEM "RSA PRIVATE KEY" }}{{ $_ := index $k 0 }}{{ $k }}'
   data:
     - secretKey: github_app_id
       remoteRef: {key: simplytics-arc-github-app/github_app_id}
