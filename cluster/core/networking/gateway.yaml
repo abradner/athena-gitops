@@ -187,7 +187,15 @@ spec:
   # Measured 2026-09-04 against Cilium v1.19.4, Kubernetes v1.36.1 and
   # Gateway API v1.2.1. This is implementation behaviour, not a spec
   # guarantee, so it can change under a Cilium or Gateway API upgrade
-  # without anything here going red. Re-measure on those upgrades:
+  # without anything here going red.
+  #
+  # IT CHANGES IN CILIUM 1.19.6 (measured on 1.19.11, on the boreas zone;
+  # 1.20.5 has the same code). This listener then answers 404 for every host
+  # that another HTTPS listener on this Gateway names, while the Gateway and
+  # its routes still read Accepted. Before that upgrade the tunnel needs a
+  # Gateway of its own, as in cluster/boreas/core/gateway-tunnel.yaml.
+  #
+  # Re-measure on those upgrades:
   #
   #   GW=$(kubectl get svc cilium-gateway-homelab-gateway -n default \
   #          -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
