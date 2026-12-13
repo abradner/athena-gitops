@@ -124,11 +124,15 @@ data:
   TEMPORAL_NAMESPACE: spritz
   MAILER_HOST: rabalex.wedding
   SPRITZ_EXTENSION_ORIGIN: "chrome-extension://blfnegpghkfldopcpnjngjfjnaflobhe"
-  # WhatsApp is OFF in the cluster for now. config/initializers/whatsapp.rb
-  # fail-fasts on WHATSAPP_ACCESS_TOKEN unless this is false, and those
-  # tokens are not in the spritz-* 1Password items yet. Production already
-  # ran with it false on the VM; STAGING DID NOT — staging genuinely uses
-  # WhatsApp, so this is a temporary reduction there, not parity. Restore by
-  # adding the tokens to 1Password and the ExternalSecret, then flipping to
-  # true.
+  # WhatsApp is OFF in production: no message is sent and the webhook
+  # endpoints 404. This flag is the only gate in front of real guests, so
+  # turning it on is the operator's decision, in its own change.
+  # Before it flips, the spritz-app Secret must hold all four WHATSAPP_* keys
+  # (external-secrets.yaml): config/initializers/whatsapp.rb fail-fasts at boot
+  # on a missing one. envFrom changes do not restart pods, so a flip needs a
+  # restart of every app Deployment: web and temporal-worker send, and
+  # solid-queue processes Meta's webhooks. The standby zones sync this file
+  # too, so their web pods need the Secret first and the restart after.
+  # Set explicitly rather than deleted: Whatsapp.enabled? is opt-out, so an
+  # absent key means on.
   WHATSAPP_ENABLED: "false"
