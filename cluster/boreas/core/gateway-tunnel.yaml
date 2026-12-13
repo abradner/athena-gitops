@@ -11,8 +11,11 @@
 # main branch only. With a Gateway of its own there is no other listener to
 # lose them to.
 #
-# A route is served here only if it names this Gateway in parentRefs
-# (tunnel-routes.yaml). Never attach an internal-only host.
+# A route is served here only if it names this Gateway in parentRefs, as the
+# shared public routes in cluster/apps do. Never attach an internal-only host.
+#
+# DERIVED COPY of cluster/core/networking/gateway-tunnel.yaml, without the
+# pinned address. Move them together.
 apiVersion: gateway.networking.k8s.io/v1
 kind: GatewayClass
 metadata:

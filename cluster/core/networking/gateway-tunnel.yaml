@@ -1,0 +1,83 @@
+---
+# The tunnel's own Gateway: one listener with no hostname, reached only by the
+# cloudflared connectors. It is here to replace the https-tunnel listener on
+# homelab-gateway (gateway.yaml).
+#
+# Why not a listener on homelab-gateway: Cilium 1.19.6 gave each port its own
+# route table, but a listener with no hostname still loses every host that
+# another HTTPS listener on the SAME Gateway names, whatever the port. On
+# 1.19.11 every such host answered 404 there while the Gateway and its routes
+# stayed Accepted. 1.20.5 has the same code; the fix is on Cilium's main
+# branch only. With a Gateway of its own there is no other listener to lose
+# them to.
+#
+# A route is served here only if it names this Gateway in parentRefs. Every
+# public route that uses the tunnel does. Never attach an internal-only host.
+#
+# The move, in separate changes:
+#   1. this Gateway beside the old listener, with the routes on both;
+#   2. cloudflared dials this one (cluster/core/cloudflared/config.yaml);
+#   3. after the Cilium upgrade has settled, the old listener and the routes'
+#      references to it go.
+#
+# The address is pinned for the same reason as homelab-gateway's. Nothing
+# needs it: the connectors use the Service's cluster address. Cilium offers
+# only LoadBalancer or NodePort, so there has to be one. Never point a proxy
+# or a router forward at it.
+#
+# cluster/boreas/core/gateway-tunnel.yaml is this file without the pin. Move
+# them together.
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: cilium-tunnel
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  controllerName: io.cilium/gateway-controller
+  description: Cilium, generated Service without NodePorts (tunnel Gateway)
+  parametersRef:
+    group: cilium.io
+    kind: CiliumGatewayClassConfig
+    name: tunnel
+    namespace: default
+---
+# Cilium offers only LoadBalancer or NodePort here, so this Gateway gets an
+# address it does not need. Without NodePorts it answers on that address and
+# its ClusterIP only.
+apiVersion: cilium.io/v2alpha1
+kind: CiliumGatewayClassConfig
+metadata:
+  name: tunnel
+  namespace: default
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  service:
+    type: LoadBalancer
+    allocateLoadBalancerNodePorts: false
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: homelab-tunnel
+  namespace: default
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  gatewayClassName: cilium-tunnel
+  infrastructure:
+    annotations:
+      lbipam.cilium.io/ips: "10.10.80.244"
+  listeners:
+    - name: https-tunnel
+      port: 8443
+      protocol: HTTPS
+      allowedRoutes:
+        namespaces:
+          from: All
+      tls:
+        mode: Terminate
+        certificateRefs:
+          # cloudflared sends SNI tunnel.athena.asn.casa and verifies this.
+          - name: athena-wildcard-tls
