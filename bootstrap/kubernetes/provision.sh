@@ -4,7 +4,10 @@ set -euo pipefail
 # Pinned versions — bump deliberately, and keep in sync with what the cluster
 # is actually running so a disaster-recovery rebuild reproduces the same state.
 GATEWAY_API_VERSION="v1.2.1" # later versions break cilium 1.19 due to naming changes
-CILIUM_VERSION="1.19.4"
+# Linux 7.2 and later (Talos 1.15) needs Cilium 1.19.8 or later: older agents
+# crash at startup with "failed to probe helper ... FnSetRetval"
+# (cilium/cilium#48016).
+CILIUM_VERSION="1.19.11"
 # Keep in sync with cluster/core/argocd/argocd-app.yaml — that Application
 # adopts this release once the root app syncs. Renovate now keeps the two in
 # step via a customManager (see renovate.json5); they are grouped into one PR
