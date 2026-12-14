@@ -1,6 +1,6 @@
 ---
 # The tunnel's own Gateway: one listener with no hostname, reached only by the
-# cloudflared connectors. It replaces the https-tunnel listener on
+# cloudflared connectors. It replaced an https-tunnel listener on
 # homelab-gateway (gateway.yaml).
 #
 # Why not a listener on homelab-gateway, as on the primary: Cilium 1.19.6 gave

@@ -5,7 +5,7 @@
 #
 # Why a second Gateway rather than more listeners on the first: Cilium builds
 # ONE Envoy listener per Gateway, and every HTTPS listener on it shares one
-# route table (see the measured note on https-tunnel in gateway.yaml). A
+# route table (measured 2026-09-04 on 1.19.4). A
 # route's sectionName does not keep it off the Gateway's other listeners, so
 # separation by listener is not a boundary. Separation by Gateway is: each
 # Gateway gets its own Envoy listener and its own LoadBalancer Service, and
@@ -18,7 +18,7 @@
 # Deliberately absent:
 # - an http (:80) listener. Nothing here is served in plaintext, so there is
 #   no redirect route to maintain and no plaintext path to these hosts.
-# - a listener without a hostname (like https-tunnel). TLS to this address
+# - a listener without a hostname (like homelab-tunnel's). TLS to this address
 #   with any SNI other than the hostnames below fails the handshake, and the
 #   tunnel never reaches this Gateway.
 #

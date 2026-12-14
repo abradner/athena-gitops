@@ -1,7 +1,7 @@
 ---
 # The tunnel's own Gateway: one listener with no hostname, reached only by the
-# cloudflared connectors. It is here to replace the https-tunnel listener on
-# homelab-gateway (gateway.yaml).
+# cloudflared connectors. It replaced an https-tunnel listener on
+# homelab-gateway (gateway.yaml) on 2026-12-14.
 #
 # Why not a listener on homelab-gateway: Cilium 1.19.6 gave each port its own
 # route table, but a listener with no hostname still loses every host that
@@ -13,12 +13,6 @@
 #
 # A route is served here only if it names this Gateway in parentRefs. Every
 # public route that uses the tunnel does. Never attach an internal-only host.
-#
-# The move, in separate changes:
-#   1. this Gateway beside the old listener, with the routes on both;
-#   2. cloudflared dials this one (cluster/core/cloudflared/config.yaml);
-#   3. after the Cilium upgrade has settled, the old listener and the routes'
-#      references to it go.
 #
 # The address is pinned for the same reason as homelab-gateway's. Nothing
 # needs it: the connectors use the Service's cluster address. Cilium offers
