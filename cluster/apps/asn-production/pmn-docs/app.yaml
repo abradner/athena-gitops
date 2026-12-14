@@ -111,12 +111,7 @@ metadata:
 spec:
   parentRefs:
     # Tunnel only: no :443 listener and no certificate for these hosts, so
-    # the edge-proxy (HAProxy) path cannot reach them. cloudflared arrives on
-    # the hostname-less :8443 listener, which serves every route on this
-    # Gateway regardless of sectionName (gateway.yaml).
-    - name: homelab-gateway
-      namespace: default
-      sectionName: https-tunnel
+    # the edge-proxy (HAProxy) path cannot reach them.
     # The tunnel's own Gateway (cluster/core/networking/gateway-tunnel.yaml).
     - name: homelab-tunnel
       namespace: default
@@ -145,9 +140,6 @@ metadata:
   namespace: asn-production
 spec:
   parentRefs:
-    - name: homelab-gateway
-      namespace: default
-      sectionName: https-tunnel
     # The tunnel's own Gateway (cluster/core/networking/gateway-tunnel.yaml).
     - name: homelab-tunnel
       namespace: default

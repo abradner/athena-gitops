@@ -222,15 +222,12 @@ metadata:
   namespace: spoor-production
 spec:
   # Tunnel only. Cloudflare's edge serves the public certificate (proxied
-  # records) and cloudflared reaches this listener with the athena wildcard
-  # (cluster/core/networking/gateway.yaml, https-tunnel), so no per-host
+  # records) and cloudflared reaches the tunnel's Gateway with the athena
+  # wildcard (cluster/core/networking/gateway-tunnel.yaml), so no per-host
   # listener or certificate is needed. HAProxy SNI passthrough for this host is
   # deliberately absent; adding it later means adding back a per-host :443
   # listener and a cert-manager Certificate (two-way door).
   parentRefs:
-    - name: homelab-gateway
-      namespace: default
-      sectionName: https-tunnel
     # The tunnel's own Gateway (cluster/core/networking/gateway-tunnel.yaml).
     - name: homelab-tunnel
       namespace: default

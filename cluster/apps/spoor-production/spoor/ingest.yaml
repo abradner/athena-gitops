@@ -196,11 +196,8 @@ metadata:
   namespace: spoor-production
 spec:
   # Tunnel only, as for the portal (portal.yaml): Cloudflare's edge serves the
-  # public certificate and cloudflared reaches the https-tunnel listener.
+  # public certificate and cloudflared reaches the tunnel's Gateway.
   parentRefs:
-    - name: homelab-gateway
-      namespace: default
-      sectionName: https-tunnel
     # The tunnel's own Gateway (cluster/core/networking/gateway-tunnel.yaml).
     - name: homelab-tunnel
       namespace: default

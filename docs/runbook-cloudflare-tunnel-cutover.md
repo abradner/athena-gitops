@@ -16,7 +16,7 @@ When the upstream link faults the router moves to its backup WAN, the public
 address changes, and Cloudflare keeps sending traffic to an address nothing
 answers on. After the cutover:
 
-    Cloudflare → tunnel → cloudflared in-cluster → cluster Gateway :8443 → …
+    Cloudflare → tunnel → cloudflared in-cluster → tunnel Gateway :8443 → …
 
 The connector dials out, so there is no origin address to go stale. HAProxy
 stays exactly as it is and remains the rollback path.
@@ -66,19 +66,17 @@ Expect two connectors per tunnel. If a pod is crash-looping, read its log
 before going further — a bad credentials field fails here, which is the cheap
 place to find out.
 
-The connectors talk to the Gateway on **port 8443**, a listener that sets no
-hostname, which is what lets the tunnel config be a single rule instead of a
+The connectors talk to a Gateway of their own, `homelab-tunnel`, on **port
+8443**. Its one listener sets no hostname, which is what lets the tunnel config be a single rule instead of a
 hostname list kept in step with `gateway.yaml` by hand.
 
-Every public route also names `https-tunnel` in a second parentRef. That is
-documentation and future-proofing, not a boundary: Cilium serves every route on
-the Gateway through that listener regardless, internal ones included. Measured
-2026-09-04 on Cilium v1.19.4; `cluster/core/networking/gateway.yaml` has the
-command to re-check after an upgrade.
+**A hostname works through the tunnel only if its route names `homelab-tunnel`
+in `parentRefs`.** Add that first, and check the host answers on that Gateway
+before its DNS record moves.
 
-**So the deny rule is the only thing standing between a mistaken DNS record and
-an exposed admin surface.** Treat it as load-bearing, and never assume the
-routes are backing it up.
+Two things keep an admin surface off the tunnel if a DNS record is made by
+mistake: its route never names that Gateway, and the `asn.casa` deny rule.
+Keep both.
 
 ## 3. Cut one hostname over
 

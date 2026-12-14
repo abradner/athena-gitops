@@ -21,7 +21,7 @@ symptoms below mean different things on each path.
       │                                     ├─ cluster Gateway :443 → HTTPRoute → Service → pod
       │                                     └─ or a legacy host/port (pre-migration)
       └─ CNAME to *.cfargotunnel.com → tunnel → connector pod (outbound only)
-                                                 └─ cluster Gateway :8443 → HTTPRoute → Service → pod
+                                                 └─ tunnel Gateway :8443 → HTTPRoute → Service → pod
 
 The tunnel path exists because the A-record path points at a static ISP address
 that changes when the site fails over to its backup WAN — which takes every
@@ -200,25 +200,20 @@ Reached here from §0 because the hostname is a CNAME to `*.cfargotunnel.com`.
 | Evidence | Meaning |
 |---|---|
 | Cloudflare **1033** / **530** | The tunnel has no healthy connectors, or this hostname is not routed to the tunnel at all. Go to §7.2 |
-| **404**, and the same hostname works through HAProxy | Either the hostname is under `asn.casa`, where the tunnel's deny rule refuses it **by design**, or no HTTPRoute exists for it at all |
+| **404**, and the same hostname works through HAProxy | The hostname is under `asn.casa`, where the tunnel's deny rule refuses it **by design**; or its HTTPRoute doesn't name the tunnel's Gateway; or it has no HTTPRoute at all |
 | **502 / 504** | The connector reached the Gateway and the origin is unhealthy. This is an ordinary app problem — §3, §4 |
 | **200** | This hostname is fine; you are debugging the wrong one |
 
-**Do not go hunting for a missing `https-tunnel` parentRef.** Public routes
-name that listener, but it does not gate anything: Cilium serves every route on
-the Gateway through the hostname-less listener whether or not the route names
-it. Measured, and re-checked while writing this — hostnames that never opted in
-still return 200 through `:8443`. The parentRef is intent and future-proofing,
-not a switch.
-
-So a 404 here has two real causes. Check the cheap one first:
+The tunnel has its own Gateway, `homelab-tunnel`, and serves only routes that
+name it in `parentRefs`. Check the route and its parents first:
 
 ```bash
-kubectl get httproute -A | grep <site>
+kubectl get httproute -A -o custom-columns=N:.metadata.name,H:.spec.hostnames,P:.spec.parentRefs[*].name | grep <site>
 ```
 
 Nothing listed means no route exists, which is an ordinary missing-manifest
-problem — §4. If a route does exist and the hostname is under `asn.casa`, the
+problem — §4. A route without `homelab-tunnel` among its parents needs that
+parentRef. If both are there and the hostname is under `asn.casa`, the
 tunnel's deny rule refused it deliberately: that zone is never served over a
 tunnel, and the fix is to give the site a hostname outside it, not to weaken
 the rule.
