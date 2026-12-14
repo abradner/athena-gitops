@@ -20,8 +20,8 @@ machine:
         # Image Factory schematic: worker-amd64.schematic.yaml (i915, mei,
         # intel-ucode and the SOL console; the same schematic as athena's
         # bare-metal GPU workers). Secure Boot variant; see that file. This IS
-        # the installer to `talosctl upgrade` amd64 nodes with (bump the tag).
-        image: factory.talos.dev/metal-installer-secureboot/462290b86991b5b5327ca8799c8e7cc45e4b721c3aa84415b8bcf9f1e160456e:v1.14.6
+        # the installer to `talosctl upgrade` amd64 nodes with (v1.14.8, pinned by digest only: a tag@digest ref fails on 1.14.4+).
+        image: factory.talos.dev/metal-installer-secureboot/462290b86991b5b5327ca8799c8e7cc45e4b721c3aa84415b8bcf9f1e160456e@sha256:36bf87d58cd62392199e0e222925f3867894383a712b9af1d2d98e757305e17b
     nodeLabels:
         zagreus.asn.casa/role: amd64-runner
 ---

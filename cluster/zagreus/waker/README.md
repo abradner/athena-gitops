@@ -932,7 +932,7 @@ it, sets the waker had at 0 stay at 0, and jobs that name a set
 (`runs-on: zagreus-ci`, used by dependency-update PRs) queue for ever.
 
 1. Set `mode` back to `observe`, or scale the waker to 0, and merge.
-2. Power on any node that is asleep: `amt-on <node>` from the waker pod, or
+2. Power on any node that is asleep: `kubectl -n zagreus-waker exec deploy/zagreus-waker -c waker -- python3 /opt/waker/waker.py amt-on <node>` (there is no `amt-on` on the PATH), or
    by hand. Wait for it to be Ready, then uncordon it if the waker's cordon
    is still on it. Then clear the asleep label, which only a waker in full
    mode removes: `kubectl label node <node> zagreus.asn.casa/asleep-`. Left on,
@@ -1030,6 +1030,30 @@ exporter's own host). Every awake node serves the same file, so take `max by
 are not driven, so only `used` covers them.
 Gate on the sample time as well: the exporters keep serving a stopped waker's
 last file, so without the gate stale numbers read as live.
+
+## Secret metrics
+
+Whether external-secrets is keeping this cluster's Secrets in sync. The waker
+has no use for it; it publishes it because its numbers already reach the
+metrics store, and nothing else here does: this cluster ships no pod logs, and
+the store can reach only the node exporter's port. On 13 Dec 2026 an upgrade
+broke the GitHub App secrets and only a forced sync showed it: the Secrets keep
+their last value, so nothing visibly fails until a credential is rotated.
+
+At most once a minute, whether or not GitHub is readable (caps and full
+modes), as a third file in the same ConfigMap (key `secrets.prom`):
+
+| Metric | Meaning |
+|---|---|
+| `zagreus_externalsecret_ready{secret_namespace,externalsecret}` | 1 while its Ready condition is True. It stays 0 between retries, however far apart they are |
+| `zagreus_externalsecret_overdue_seconds{secret_namespace,externalsecret}` | how far past its next scheduled refresh it is; 0 when it isn't. Grows when the operator has stopped, which leaves Ready at True |
+| `zagreus_externalsecrets` | how many there are, so that none is not mistaken for all well |
+| `zagreus_externalsecrets_sampled_timestamp_seconds` | when the waker last read them. Ages if it can't |
+
+Same rules as the slot metrics: every node serves the same file, so take the
+max, and gate on the sample time. The waker may list ExternalSecrets, which
+hold names and no values, and still cannot read a Secret through the API. The alert rules live in
+asn-infra (`observability/rules/zagreus-eso.yaml`).
 
 ## Reaper
 

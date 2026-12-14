@@ -21,7 +21,7 @@ spec:
         - name: ghcr-pull
       containers:
         - name: web
-          image: ghcr.io/abradner/spritz:v202611220204@sha256:e57c85eb967ff97d03056d2f9dac8058350ddfd31e659aafe6173c7c015e2967
+          image: ghcr.io/abradner/spritz:v202612130912@sha256:6315f82737384fa13606076742d6d1a750d109e1c4a91eeb1498ea3101da7710
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -133,7 +133,7 @@ spec:
         - name: ghcr-pull
       containers:
         - name: worker
-          image: ghcr.io/abradner/spritz:v202611220204@sha256:e57c85eb967ff97d03056d2f9dac8058350ddfd31e659aafe6173c7c015e2967
+          image: ghcr.io/abradner/spritz:v202612130912@sha256:6315f82737384fa13606076742d6d1a750d109e1c4a91eeb1498ea3101da7710
           imagePullPolicy: IfNotPresent
           args: ["bundle", "exec", "rake", "temporal:run_worker"]
           ports:
@@ -197,8 +197,16 @@ spec:
     - name: homelab-gateway
       namespace: default
       sectionName: https-tunnel
+    # The tunnel's own Gateway (cluster/core/networking/gateway-tunnel.yaml).
+    - name: homelab-tunnel
+      namespace: default
+      sectionName: https-tunnel
   hostnames:
     - "staging.rabalex.wedding"
+    # The guest host. Reached through the tunnel, whose Gateway sets no
+    # hostname, so it needs no listener or certificate here. Until GUEST_HOST
+    # names it (config.yaml), the app redirects it to CANONICAL_HOST.
+    - "staging.spritz.rsvp"
   rules:
     # The video transcoder's API is cluster-internal (abradner/spritz deploy
     # gate G7): the transcoder calls the spritz-web Service directly and never

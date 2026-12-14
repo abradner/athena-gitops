@@ -34,7 +34,7 @@ spec:
               app: spritz-web
       containers:
         - name: web
-          image: ghcr.io/abradner/spritz:v202611220204@sha256:e57c85eb967ff97d03056d2f9dac8058350ddfd31e659aafe6173c7c015e2967
+          image: ghcr.io/abradner/spritz:v202612130734@sha256:0d4684f5258b1456a745c610757a61e81fffa5d85409109a951dc23c71b21370
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -184,8 +184,16 @@ spec:
     - name: homelab-gateway
       namespace: default
       sectionName: https-tunnel
+    # The tunnel's own Gateway (cluster/core/networking/gateway-tunnel.yaml).
+    - name: homelab-tunnel
+      namespace: default
+      sectionName: https-tunnel
   hostnames:
     - "rabalex.wedding"
+    # The guest host. Reached through the tunnel, whose Gateway sets no
+    # hostname, so it needs no listener or certificate here. Until GUEST_HOST
+    # names it (config.yaml), the app redirects it to CANONICAL_HOST.
+    - "spritz.rsvp"
   rules:
     # The video transcoder's API is cluster-internal (abradner/spritz deploy
     # gate G7): the transcoder calls the spritz-web Service directly and never

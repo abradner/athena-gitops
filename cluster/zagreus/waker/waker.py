@@ -598,6 +598,61 @@ def render_slot_metrics(usage, sampled_at):
     return "\n".join(lines) + "\n"
 
 
+SECRET_METRIC_FILE = "secrets.prom"
+SECRET_METRIC_SECONDS = 60
+EXTERNAL_SECRETS = "/apis/external-secrets.io/v1/externalsecrets"
+GO_DURATION = re.compile(r"(\d+(?:\.\d+)?)(h|ms|m|s|us|ns)")
+GO_UNITS = {"h": 3600, "m": 60, "s": 1, "ms": 1e-3, "us": 1e-6, "ns": 1e-9}
+
+
+def go_seconds(text):
+    """A Go duration ("24h", "1h0m0s") in seconds; 0 if it is not one."""
+    parts = GO_DURATION.findall(text or "")
+    if "".join(n + u for n, u in parts) != (text or ""):
+        return 0
+    return sum(float(n) * GO_UNITS[u] for n, u in parts)
+
+
+def external_secret_states(items, now):
+    """[(namespace, name, ready, overdue seconds)] for each ExternalSecret.
+
+    ready is its Ready condition; none yet counts as not ready. overdue is how
+    far past its next refresh it is: that grows when the operator itself has
+    stopped, which leaves every Ready condition True. An ExternalSecret that
+    does not refresh on a timer is never overdue."""
+    out = []
+    for i in items:
+        md, spec, status = i["metadata"], i.get("spec") or {}, i.get("status") or {}
+        ready = any(c.get("type") == "Ready" and c.get("status") == "True" for c in status.get("conditions") or [])
+        every = go_seconds(spec.get("refreshInterval", "1h"))
+        overdue = 0
+        if status.get("refreshTime") and every and spec.get("refreshPolicy", "Periodic") == "Periodic":
+            overdue = max(0, now - parse_time(status["refreshTime"]).timestamp() - every)
+        out.append((md["namespace"], md["name"], ready, overdue))
+    return sorted(out)
+
+
+def render_secret_metrics(states, sampled_at):
+    """Prometheus text for external_secret_states. The labels are
+    secret_namespace and externalsecret: plain namespace and node are the
+    scrape's. Nothing here comes from a Secret."""
+    lines = ["# HELP zagreus_externalsecret_ready 1 while the ExternalSecret's Ready condition is True.",
+             "# TYPE zagreus_externalsecret_ready gauge"]
+    lines += [f'zagreus_externalsecret_ready{{secret_namespace="{_label(ns)}",externalsecret="{_label(n)}"}} {int(r)}'
+              for ns, n, r, _ in states]
+    lines += ["# HELP zagreus_externalsecret_overdue_seconds How far past its next scheduled refresh the ExternalSecret is (0 when it is not).",
+              "# TYPE zagreus_externalsecret_overdue_seconds gauge"]
+    lines += [f'zagreus_externalsecret_overdue_seconds{{secret_namespace="{_label(ns)}",externalsecret="{_label(n)}"}} {int(o)}'
+              for ns, n, _, o in states]
+    lines += ["# HELP zagreus_externalsecrets ExternalSecrets in the cluster.",
+              "# TYPE zagreus_externalsecrets gauge",
+              f"zagreus_externalsecrets {len(states)}",
+              "# HELP zagreus_externalsecrets_sampled_timestamp_seconds When the waker last read them (epoch seconds).",
+              "# TYPE zagreus_externalsecrets_sampled_timestamp_seconds gauge",
+              f"zagreus_externalsecrets_sampled_timestamp_seconds {int(sampled_at)}"]
+    return "\n".join(lines) + "\n"
+
+
 def unmet_by_set(demand, live_caps, runners, unstarted):
     """Demand a set cannot absorb with the caps it already has.
 
@@ -1812,6 +1867,7 @@ class Waker:
         self.lease_uncertain = set()  # nodes whose Lease this pass could not read, with no history
         self.last_wish = None  # last "would wake/sleep" logged, to log changes only
         self.last_demand_ok = clock()
+        self.secrets_read_at = float("-inf")  # the first pass reads them
         self.stuck_woke = set()  # sets that already woke a node for a stuck claim
         self.held = {}  # per set: queued jobs older than heldAfterSeconds
         self.jobs = []  # the last demand read, orphans excluded
@@ -1951,6 +2007,26 @@ class Waker:
             LOG.warning("could not compute slot metrics: %s", e)
             return
         self.write_metrics_file(SLOT_METRIC_FILE, text)
+
+    def publish_secret_metrics(self):
+        """Write each ExternalSecret's Ready state, at most once a minute. The
+        waker has no other interest in them: it is the one thing here whose
+        numbers already reach the metrics store (README, "Secret metrics").
+        Unreadable: nothing is written and the sample time ages. Not in
+        observe mode. Never stops the controller."""
+        now = self.clock()
+        if not self.may_patch_caps or now - self.secrets_read_at < SECRET_METRIC_SECONDS:
+            return
+        self.secrets_read_at = now
+        try:
+            found = self.kube.get(EXTERNAL_SECRETS)
+            if found is None:
+                raise RuntimeError("no such API (external-secrets.io/v1)")
+            text = render_secret_metrics(external_secret_states(found.get("items", []), now), now)
+        except Exception as e:  # a gauge must never stop the controller
+            LOG.warning("could not read ExternalSecrets: %s", e)
+            return
+        self.write_metrics_file(SECRET_METRIC_FILE, text)
 
     def write_metrics_file(self, key, text):
         """One file in the metrics ConfigMap, the others left as they are."""
@@ -2583,6 +2659,7 @@ class Waker:
             if self.share_args(snap) != before:
                 self.apply_caps(snap, recount=False)
         self.publish_slot_metrics(snap)
+        self.publish_secret_metrics()
         if demand is None:
             # Demand unknown: neither wake nor sleep on a guess.
             LOG.warning("GitHub demand unreadable, holding: %s", err)

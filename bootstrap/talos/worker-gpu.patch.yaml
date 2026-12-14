@@ -47,16 +47,17 @@
 #     docs/runbook-gpu-node-onboarding.md.
 #
 # Talos 1.14 deprecates machine.nodeLabels/nodeTaints/kubelet/install in
-# favour of separate documents. These fields are correct for 1.13.
+# favour of separate documents. 1.14 still accepts labels, taints and install
+# (the GPU VM runs with them); machine.kubelet here is not tried on 1.14.
 machine:
     install:
         # The Optane. Every GPU node so far has exactly one NVMe.
         disk: /dev/nvme0n1
         # Image Factory schematic: worker-gpu.schematic.yaml (extensions,
         # serial console). Secure Boot variant, which these nodes need: see
-        # that file. Unlike the arm workers, this installer IS the right one
-        # to `talosctl upgrade` with (bump the tag only).
-        image: factory.talos.dev/metal-installer-secureboot/462290b86991b5b5327ca8799c8e7cc45e4b721c3aa84415b8bcf9f1e160456e:v1.13.11
+        # that file. v1.14.8, pinned by digest only: a tag@digest ref fails
+        # `talosctl upgrade` on 1.14.4+. Pass it with --image.
+        image: factory.talos.dev/metal-installer-secureboot/462290b86991b5b5327ca8799c8e7cc45e4b721c3aa84415b8bcf9f1e160456e@sha256:36bf87d58cd62392199e0e222925f3867894383a712b9af1d2d98e757305e17b
     kubelet:
         extraConfig:
             # The node has swap (SwapVolumeConfig below). With the default

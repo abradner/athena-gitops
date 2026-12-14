@@ -56,15 +56,15 @@ machine:
         # Always upgrade with `-i` set to this ref: a bare `talosctl upgrade`
         # picks the vanilla installer, which has no Raspberry Pi overlay.
         disk: /dev/mmcblk0
-        # Image Factory schematic worker-cm5.schematic.yaml at v1.14.6 (the
+        # Image Factory schematic worker-cm5.schematic.yaml at v1.14.8 (the
         # tag, kept here because the ref below cannot carry it): pinned by
         # digest ONLY. A Talos 1.14.4 node fails `talosctl upgrade --image
         # repo:tag@sha256:…` with "installer image … not found in containerd
         # store" after pulling it; the digest-only form works (measured
-        # 2026-10-19). Flash image: the same schematic's v1.14.6
+        # 2026-10-19). Flash image: the same schematic's v1.14.8
         # metal-arm64.raw.xz (built on demand, so check the schematic,
         # not a file hash).
-        image: factory.talos.dev/metal-installer/b7f02f6cadf2c92bf3a7e11a615181c783522b51744f8082f743a4b79d3f5bac@sha256:e6a3b09c7ef3b36cb7f7e666a259e7667f2df71c2a6ed35fb8b935ffb0d018a3
+        image: factory.talos.dev/metal-installer/b7f02f6cadf2c92bf3a7e11a615181c783522b51744f8082f743a4b79d3f5bac@sha256:9fd40be5ee6e4c5fafc4343c2ffd20a9c4d42ca9992a140a3364e5e62639dd9a
         wipe: false
         grubUseUKICmdline: true
     registries: {}

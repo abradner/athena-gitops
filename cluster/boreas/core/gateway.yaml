@@ -10,8 +10,10 @@
 # primary's comments on each listener apply here unchanged and are kept in
 # that file only.
 #
-# Nothing reaches this Gateway from outside the cluster except through the
-# tunnel connectors, which dial the https-tunnel listener's ClusterIP. Its
+# Nothing reaches this Gateway from outside the cluster. The tunnel connectors
+# dial homelab-tunnel (gateway-tunnel.yaml). Its https-tunnel listener stays
+# only because the shared routes still name it; nothing uses it, and on Cilium
+# 1.19.6 and later it answers 404 for every host with its own listener. Its
 # address comes from a Cilium LB pool on the zone-private network, applied at
 # bootstrap and kept in the private infra repo (as the primary's pool is kept
 # in bootstrap/), so the Gateway reports Programmed.
