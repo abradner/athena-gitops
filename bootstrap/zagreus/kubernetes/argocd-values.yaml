@@ -31,7 +31,8 @@ applicationSet:
 controller:
   resources:
     requests: {cpu: 100m, memory: 256Mi}
-    limits: {memory: 768Mi}
+    # Nine simultaneous runner syncs OOMed it at 768Mi on 15 Dec 2026.
+    limits: {memory: 1536Mi}
 repoServer:
   resources:
     requests: {cpu: 50m, memory: 128Mi}

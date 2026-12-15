@@ -106,7 +106,8 @@ spec:
               effect: NoSchedule
           resources:
             requests: {cpu: 100m, memory: 256Mi}
-            limits: {memory: 768Mi}
+            # Nine simultaneous runner syncs OOMed it at 768Mi on 15 Dec 2026.
+            limits: {memory: 1536Mi}
         # repo-server and redis run on zag-amd64vm-01, not the control plane
         # (15 Nov 2026). cp1 is a 4 GB CM5 that sat at 0.2-0.4 GiB free; the
         # repo-server's manifest renders pushed it over, its liveness probe
