@@ -728,7 +728,9 @@ zag-amd64vm-01's slot, shared with x64 from 11 Nov, is a plain zagreus-ci
 slot again. zag-amd64vm-02 and -03 (14 Nov 2026) have one plain slot each from the start.
 15 Nov 2026: zag-amd64vm-01 hosts Argo CD's repo-server, redis and
 application-controller, so a heavy pod no longer fits; it stays listed
-(`"slots": {}`, still always on) and offers no slot.
+(`"slots": {}`, still always on) and offers no slot. 15 Dec 2026: the
+application-controller moved back to the control plane; repo-server and redis
+stay, and the slot stays off until a heavy pod is shown to fit beside them.
 
 A node's slots must fit on it even when everything else that can land there
 does. That means two light pods (768 MiB, 250m each), the bundle fill,

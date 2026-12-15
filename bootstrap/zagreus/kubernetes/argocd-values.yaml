@@ -2,11 +2,14 @@
 # like deimos's: no ApplicationSets, no SSO, no notifications, no UI exposed
 # (manage it with `argocd --core` or kubectl over the admin network).
 #
-# Everything runs on the control plane. That is a security property, not
-# tidiness: Argo's application controller holds cluster-admin, and the only
+# The application controller and the API server run on the control plane.
+# That is a security property, not tidiness: Argo's application controller holds cluster-admin, and the only
 # nodes guaranteed never to run CI job code are the control-plane nodes. A job
 # that escaped its container onto a worker must not find a cluster-admin token
 # there. The same rule places ESO and the ARC controller and listeners.
+# repo-server and redis also start there; the zagreus-argocd Application
+# (cluster/zagreus/core/argocd.yaml) moves them to zag-amd64vm-01 once it
+# adopts the release.
 #
 # Keep the shared settings in step with athena's argocd-values.yaml.
 global:
@@ -30,7 +33,7 @@ applicationSet:
   replicas: 0
 controller:
   resources:
-    requests: {cpu: 100m, memory: 256Mi}
+    requests: {cpu: 100m, memory: 512Mi}
     # Nine simultaneous runner syncs OOMed it at 768Mi on 15 Dec 2026.
     limits: {memory: 1536Mi}
 repoServer:

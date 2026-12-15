@@ -85,43 +85,42 @@ spec:
           enabled: false
         applicationSet:
           replicas: 0
-        # The control plane has 4 GB for etcd, the API server and every
-        # credential holder; give the two heavy Argo parts real requests so
-        # the scheduler and the kubelet account for them.
-        # The application-controller joins them on zag-amd64vm-01 (15 Nov
-        # 2026, after cp1's apiserver went down at 12:13Z and its scheduler
-        # crash-looped): it was cp1's third-largest pod. Trade-off: vm-01 is
-        # now a credential node (the controller's cluster-admin service
-        # account) beside unprivileged spritz CI pods, a kernel-escape risk
-        # only (no privileged pod may land there), and vm-01 gives up its CI
-        # slot (a heavy pod no longer fits beside Argo; waker.conf follows in
-        # its own change) until zag-amd64vm-03 returns or the control plane
-        # grows. Undo: delete the nodeSelector and tolerations below.
+        # The application-controller runs on the control plane (global's
+        # nodeSelector above), the only node that never runs CI job code: it
+        # holds Argo's cluster-admin service account, and a job that escaped
+        # its container must not find that token beside it. Work that is not a
+        # build or CI job belongs on the control plane. It ran on
+        # zag-amd64vm-01 from 15 Nov to 15 Dec 2026, while the control plane
+        # was a 4 GB CM5 that fell over (below). The memory request sits above
+        # its peak over a nine-app runner sync, so the scheduler and kubelet
+        # count it beside the API server; the limit is the 15 Dec OOM fix.
+        # Undo: put back
+        #   nodeSelector: {kubernetes.io/hostname: zag-amd64vm-01}
+        #   tolerations: [{key: zagreus.asn.casa/always-on, operator: Exists, effect: NoSchedule}]
         controller:
-          nodeSelector: &argo-vm
-            kubernetes.io/hostname: zag-amd64vm-01
-          tolerations: &argo-vm-tol
-            - key: zagreus.asn.casa/always-on
-              operator: Exists
-              effect: NoSchedule
           resources:
-            requests: {cpu: 100m, memory: 256Mi}
+            requests: {cpu: 100m, memory: 512Mi}
             # Nine simultaneous runner syncs OOMed it at 768Mi on 15 Dec 2026.
             limits: {memory: 1536Mi}
         # repo-server and redis run on zag-amd64vm-01, not the control plane
-        # (15 Nov 2026). cp1 is a 4 GB CM5 that sat at 0.2-0.4 GiB free; the
+        # (15 Nov 2026). cp1 was a 4 GB CM5 that sat at 0.2-0.4 GiB free; the
         # repo-server's manifest renders pushed it over, its liveness probe
-        # timed out, it crash-looped, and every Application went Unknown. The
-        # VM never sleeps. It is pinned by name because the always-on VMs also
-        # run privileged CI pods (runners/simplytics/services.yaml,
+        # timed out, it crash-looped, and every Application went Unknown. They
+        # stay off the control plane, which keeps its room for the API server,
+        # etcd and the credential holders. The VM never sleeps. It is pinned by name because the always-on VMs
+        # also run privileged CI pods (runners/simplytics/services.yaml,
         # builders.yaml), and a privileged pod beside the repo-server or redis
         # could change the manifests Argo applies to the whole cluster: those
         # sets carry a matching rule that keeps them off this VM. Undo: delete
         # the two nodeSelector/tolerations blocks below (back to global's
         # control plane).
         repoServer:
-          nodeSelector: *argo-vm
-          tolerations: *argo-vm-tol
+          nodeSelector: &argo-vm
+            kubernetes.io/hostname: zag-amd64vm-01
+          tolerations: &argo-vm-tol
+            - key: zagreus.asn.casa/always-on
+              operator: Exists
+              effect: NoSchedule
           resources:
             requests: {cpu: 50m, memory: 128Mi}
             limits: {memory: 768Mi}
