@@ -11,7 +11,7 @@ Addresses and inventory live in the private infrastructure repo.
 
 | Class | Hardware | Config | Power |
 |---|---|---|---|
-| Control plane (`zag-cp-vm`, since 16 Nov 2026) | Proxmox VM: 2 vCPU, ballooned memory, virtio-scsi disk; image from `controlplane-vm.schematic.yaml` | `controlplane.template.yaml` + `controlplane-vm.patch.yaml` | always on |
+| Control plane | Proxmox VM; image from `controlplane-vm.schematic.yaml` | `controlplane.template.yaml` + `controlplane-vm.patch.yaml` | always on |
 | arm64 runner | CM5 8 GB Lite, 128 GB NVMe | `worker.template.yaml` + `worker-arm-runner.patch.yaml` | always on |
 | arm64 builder (`zag-arm64-02`) | CM5 8 GB Lite, NVMe SSD in a USB 3 enclosure (RTL9210B) | `worker.template.yaml` + `worker-arm-builder.patch.yaml` | always on |
 | amd64 runner | HP ProDesk/EliteDesk, Optane + SATA SSD | `worker.template.yaml` + `worker-amd64.patch.yaml` | woken on demand |
