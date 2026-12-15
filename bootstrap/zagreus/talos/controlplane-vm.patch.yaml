@@ -4,10 +4,14 @@
 # Optane); this patch turns it into the VM's config. apply-control.sh applies
 # it to every control-plane node, before NODE_PATCHES.
 #
-# Checked on 15 Dec 2026 against the running node: `talosctl patch mc
-# --dry-run` with this file reported no change. What the rendered config plus
-# this patch and NODE_PATCHES still differs by comes from the 1Password note
-# (endpoint, certSANs, cluster id), not from this repo.
+# Checked on 15 Dec 2026 against the running node, two ways. `talosctl patch
+# mc --dry-run` with this file reported no change (and a copy with two values
+# altered showed exactly those two lines). And the template, filled from a
+# throwaway `talosctl gen secrets` bundle, patched with this file and
+# NODE_PATCHES, passed `talosctl validate --mode metal --strict` and matched
+# the running config document for document, once the fields that come from
+# the 1Password note (PKI, tokens, cluster id, endpoint, certSANs) and the
+# log receiver's address were masked.
 #
 # - install: the VM's virtio-scsi disk, and the installer of
 #   controlplane-vm.schematic.yaml, pinned by digest only (the template's

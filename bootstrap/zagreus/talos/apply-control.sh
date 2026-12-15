@@ -58,6 +58,8 @@ trap 'rm -rf -- "$merged_dir"' EXIT
 merged="$merged_dir/controlplane.yaml"
 talosctl machineconfig patch controlplane.yaml "${node_patches[@]}" -o "$merged"
 
+talosctl validate --config "$merged" --mode metal --strict
+
 if ! domains_are_empty "$merged"; then
   echo "merged control-plane config: ResolverConfig searchDomains.domains is not an empty list" >&2
   exit 1
