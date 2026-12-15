@@ -47,7 +47,7 @@ spec:
         - name: almanac
           # Published by the app repo's .github/workflows/docker.yml
           # (multi-arch index, amd64 + arm64); tag plus digest.
-          image: ghcr.io/abradner/inky-almanac:sha-7428a3e6ca41d63a15877d5be4e9e3cd213f3833@sha256:4d9ec19a370d3d49dcdcd8f65f09f0ab5d39fac4139921ee934db0e055d2f670
+          image: ghcr.io/abradner/inky-almanac:sha-69c231715bf7da3ddbc4de2074fa338415e6bdda@sha256:f1070633136cc0d487ca6e8a7db2f4dc811d38f3dd83d58b12e693847775151f
           env:
             # Log timestamps and anything that reads the process timezone. The
             # poster's own timezone is ALMANAC_TZ from the Secret.
