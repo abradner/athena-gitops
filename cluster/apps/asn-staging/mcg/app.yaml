@@ -26,7 +26,7 @@ spec:
         - name: ghcr-pull
       containers:
         - name: web
-          image: ghcr.io/abradner/mcg:sha-40c65c86ab3f7161c3bc5b211ec4d3b74937571a
+          image: ghcr.io/abradner/mcg:sha-749979da9e5057990ace4570e1f3905ac1b7ac5c@sha256:c67120055be94a51dc1f082de0fad225611133b6d320139ef4613261734e4050
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
