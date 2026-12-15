@@ -18,7 +18,7 @@ bootstrap/athena.zsh
 # addresses and host inventories by design and this repo is public — so a
 # stray `git add -A` must not be able to publish them. New handoffs are written
 # beside the session journal, outside the repo; this entry still covers older
-# ones in a worktree and the fallback location. Same defensive spirit
+# ones in a worktree. Same defensive spirit
 # as the kubectl-cache entry above. Scoped to these two subdirectories, not
 # all of .claude/, since .claude/skills/ ships with the repo and must stay
 # tracked.

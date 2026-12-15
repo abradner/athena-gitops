@@ -324,7 +324,9 @@ projects; adjust only with reason, and record the reason in the change that adju
   by number has its real scope in the tracker: read the item itself, not a list of titles.
 - Durable lessons never live in a handoff. A lesson learned in a session lands in Gotchas &
   Lessons Learned, and discovered work in the external tracker, before the work merges — handoff
-  files are local state outside the repo's history, and are retired once the work lands.
+  files are local state outside the repo's history, and are retired once the work lands. If a
+  one-line entry can go in now, write it at park time; otherwise name it under the handoff's
+  **Next action**, and the session that resumes lands it before the work merges.
 
 ## Recent Snapshot Learnings & Insights
 1. **1Password API Rate Limiting**: High workload counts can cause ExternalSecret refresh cycles to exceed 1Password's rate limits. `refreshInterval` has been scaled to `24h` / `6h` cycles to reduce authentication pressure.
