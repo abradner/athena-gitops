@@ -19,7 +19,7 @@ spec:
   source:
     repoURL: ghcr.io/actions/actions-runner-controller-charts
     chart: gha-runner-scale-set-controller
-    targetRevision: 0.15.0 # keep every scale set's chart on the same version
+    targetRevision: 0.15.1 # keep every scale set's chart on the same version
     helm:
       releaseName: arc
       valuesObject:
