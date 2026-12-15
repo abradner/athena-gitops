@@ -25,7 +25,7 @@ spec:
   source:
     repoURL: https://postfinance.github.io/kubelet-csr-approver
     chart: kubelet-csr-approver
-    targetRevision: 1.2.15
+    targetRevision: 1.2.16
     helm:
       valuesObject:
         providerRegex: '.*'
