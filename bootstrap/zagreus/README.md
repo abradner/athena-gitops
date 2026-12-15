@@ -11,7 +11,7 @@ Addresses and inventory live in the private infrastructure repo.
 
 | Class | Hardware | Config | Power |
 |---|---|---|---|
-| Control plane | CM5 4 GB Lite, Optane NVMe | `controlplane.template.yaml` | always on |
+| Control plane (`zag-cp-vm`, since 16 Nov 2026) | Proxmox VM: 2 vCPU, ballooned memory, virtio-scsi disk; image from `controlplane-vm.schematic.yaml` | `controlplane.template.yaml` + `controlplane-vm.patch.yaml` | always on |
 | arm64 runner | CM5 8 GB Lite, 128 GB NVMe | `worker.template.yaml` + `worker-arm-runner.patch.yaml` | always on |
 | arm64 builder (`zag-arm64-02`) | CM5 8 GB Lite, NVMe SSD in a USB 3 enclosure (RTL9210B) | `worker.template.yaml` + `worker-arm-builder.patch.yaml` | always on |
 | amd64 runner | HP ProDesk/EliteDesk, Optane + SATA SSD | `worker.template.yaml` + `worker-amd64.patch.yaml` | woken on demand |
@@ -71,7 +71,7 @@ scripts refuse an older client.
     np=(); for f in "${NODE_PATCHES[@]}"; do np+=(-p "@$f"); done
     umask 077; d=$(mktemp -d) || exit 1   # merged configs hold the cluster PKI
     trap 'rm -rf "$d"' EXIT
-    talosctl machineconfig patch controlplane.yaml "${np[@]}" -o "$d/cp.yaml" &&
+    talosctl machineconfig patch controlplane.yaml -p @controlplane-vm.patch.yaml "${np[@]}" -o "$d/cp.yaml" &&
       talosctl validate --config "$d/cp.yaml" --mode metal --strict || exit 1
     for p in arm-runner arm-builder amd64; do
       talosctl machineconfig patch worker.yaml -p @worker-$p.patch.yaml "${np[@]}" -o "$d/w-$p.yaml" &&
@@ -85,9 +85,10 @@ scripts refuse an older client.
 
 ### 2. Control plane
 
-Flash the CM5 Lite image to the SD card and boot. Wipe the Optane from
-maintenance mode if it held anything (`talosctl wipe disk nvme0n1 --insecure`).
-Then:
+Create the VM from the Image Factory ISO of `controlplane-vm.schematic.yaml`
+(balloon device with free page reporting on) and boot it into maintenance
+mode. `apply-control.sh` applies `controlplane-vm.patch.yaml` on top of the
+template. Then:
 
 ```bash
 cd bootstrap/zagreus/talos

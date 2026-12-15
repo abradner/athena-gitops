@@ -42,7 +42,10 @@ if ! declare -p NODE_PATCHES >/dev/null 2>&1; then
   echo "NODE_PATCHES is not set in zagreus.zsh (see zagreus.template.zsh; use NODE_PATCHES=() for none)" >&2
   exit 1
 fi
-node_patches=()
+# The control plane is a VM (controlplane-vm.patch.yaml says why); its patch
+# goes first, then the patches every node takes.
+[ -f controlplane-vm.patch.yaml ] || { echo "controlplane-vm.patch.yaml not found" >&2; exit 1; }
+node_patches=(--patch @controlplane-vm.patch.yaml)
 for p in "${NODE_PATCHES[@]}"; do
   [ -f "$p" ] || { echo "NODE_PATCHES entry '$p' not found" >&2; exit 1; }
   node_patches+=(--patch "@$p")
@@ -53,11 +56,7 @@ done
 merged_dir=$(mktemp -d)
 trap 'rm -rf -- "$merged_dir"' EXIT
 merged="$merged_dir/controlplane.yaml"
-if [ "${#node_patches[@]}" -gt 0 ]; then
-  talosctl machineconfig patch controlplane.yaml "${node_patches[@]}" -o "$merged"
-else
-  cp controlplane.yaml "$merged"
-fi
+talosctl machineconfig patch controlplane.yaml "${node_patches[@]}" -o "$merged"
 
 if ! domains_are_empty "$merged"; then
   echo "merged control-plane config: ResolverConfig searchDomains.domains is not an empty list" >&2

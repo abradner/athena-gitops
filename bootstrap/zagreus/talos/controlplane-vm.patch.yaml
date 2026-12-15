@@ -1,20 +1,34 @@
-# Patch for zagreus's control plane as a VM on pve-xrx86 (16 Nov 2026), over
-# controlplane.template.yaml, which is written for the CM5 (SD install,
-# EPHEMERAL on its NVMe Optane). Applied to the VM only: cp1 keeps the plain
-# template until it leaves the control plane.
+# zagreus's control plane is a Talos VM (zag-cp-vm, since 16 Nov 2026) on a
+# small Proxmox host. controlplane.template.yaml is still written for the CM5
+# that was the control plane before it (SD install, EPHEMERAL on its NVMe
+# Optane); this patch turns it into the VM's config. apply-control.sh applies
+# it to every control-plane node, before NODE_PATCHES.
 #
-#   talosctl apply-config --insecure -n <vm address> --file controlplane.yaml \
-#     --config-patch @controlplane-vm.patch.yaml
+# Checked on 15 Dec 2026 against the running node: `talosctl patch mc
+# --dry-run` with this file reported no change. What the rendered config plus
+# this patch and NODE_PATCHES still differs by comes from the 1Password note
+# (endpoint, certSANs, cluster id), not from this repo.
 #
 # - install: the VM's virtio-scsi disk, and the installer of
 #   controlplane-vm.schematic.yaml, pinned by digest only (the template's
 #   comment says why: a repo:tag@sha256 reference fails on Talos 1.14.4).
+# - sysfs: the VM's balloon has free page reporting on. Report free blocks
+#   of 128 KiB and up (order 5; 9, or 2 MiB, is the default with 4 KiB pages
+#   on amd64), so more of the memory the guest frees can go back to its
+#   host. Measured on 15 Dec 2026, the host gained little (about 40 MiB): the
+#   guest's free memory sat mostly in smaller blocks.
 # - EPHEMERAL: on the system disk; the template's selector looks for NVMe,
 #   which the VM does not have.
+# - Hostname: fixed, not derived (the template's `auto: stable`).
+#
+# Undo the sysfs line: delete it here, and patch the running node back to
+# "9" (deleting it from the config does not rewrite the live value).
 machine:
   install:
     disk: /dev/sda
     image: factory.talos.dev/metal-installer/ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515@sha256:20edf1e010a086443931174b66adbe858126b02b42016dfe46348d07aaf8801c
+  sysfs:
+    module.page_reporting.parameters.page_reporting_order: "5"
 ---
 apiVersion: v1alpha1
 kind: VolumeConfig
@@ -24,3 +38,8 @@ provisioning:
     match: system_disk
   minSize: 10GiB
   grow: true
+---
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: "off"
+hostname: zag-cp-vm

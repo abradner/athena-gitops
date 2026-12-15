@@ -1,4 +1,4 @@
-# Image Factory schematic for zagreus's control-plane VM on pve-xrx86 (16 Nov
+# Image Factory schematic for zagreus's control-plane VM on Proxmox (16 Nov
 # 2026): a plain amd64 Talos with the QEMU guest agent, so Proxmox can see
 # its address and shut it down cleanly. No GPU, firmware or overlay extensions:
 # it is a VM. Schematic ID (factory.talos.dev, this exact file):
