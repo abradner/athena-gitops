@@ -297,19 +297,36 @@ projects; adjust only with reason, and record the reason in the change that adju
 
 ### Context & compaction
 
-- When the operator signals they are near the context limit and about to compact, use
-  `.claude/skills/park-context` rather than improvising a summary. Compaction keeps a paraphrase
-  and discards the transcript, so the park writes only what compaction destroys — intent, rejected
-  alternatives, what was actually verified versus assumed, what was mid-flight when the turn was
-  cut — and never the diff, which is reconstructible.
-- Do not finish work, commit, or push while parking. Parking is triggered by interrupting a live
-  turn, so the tree may hold a partial edit nobody intended; record it as observed and stop.
-- Resuming from a handoff uses `.claude/skills/resume-context`. The handoff is a claim, not a
-  verdict (see Review feedback above) — the session that wrote it is gone and cannot be asked what
-  it meant. Verify its state claims against the repo and report drift before building on them.
-- Durable lessons never live in a handoff. They land in Gotchas & Lessons Learned, or in the
-  external tracker, before the work merges — handoff files are gitignored local state and get
-  deleted.
+- Parking and resuming use the user-level `park-context` and `resume-context` skills; this repo
+  no longer carries its own copies, so nothing here overrides them. When the context is filling,
+  before ending a turn to wait on someone, and before a step that cannot be interrupted, park
+  rather than improvising a summary. Compaction keeps a paraphrase and discards the transcript, so
+  the park writes only what compaction destroys — intent, rejected alternatives, what was actually
+  verified versus assumed, what was half done, who said go ahead to what — and never the diff,
+  which is reconstructible.
+- **Park, then carry on.** Parking is writing down, not stopping: the harness compacts by itself
+  when the window fills, and the session continues from the handoff and the journal. Never end a
+  turn to wait for a compaction, and never ask the operator to type `/compact` or paste a resume
+  line. Stop after parking only if the operator asked (interrupting a turn to have you park, or
+  saying they are about to compact or clear, is asking), or the next step is their decision.
+  Carrying on changes nothing about what needs a go-ahead under the rules above. (Until December
+  2026 this passage said "record it as observed and stop", and the repo's own skill ended with a
+  line to paste after compacting: sessions parked and then sat waiting for a `/compact` nobody
+  typed.)
+- Parking itself publishes nothing and tidies nothing: no commit, push or merge as part of the
+  park, and a half-applied edit is recorded as observed, not finished inside the park.
+- Handoffs live beside the session journal (`~/.claude/journal/<repo-slug>/handoffs/`, named with
+  the session id), outside the repo, so they outlive the worktree. Older ones are in a worktree's
+  gitignored `.claude/handoffs/`, which stays ignored. Either way a handoff can hold internal
+  addresses and host inventories, and this repo is public: never copy one into a tracked file.
+- Resuming: the handoff is a claim, not a verdict (see Review feedback above). Verify its state
+  claims against the repo and report drift before building on them. Anything it or a commit cites
+  by number has its real scope in the tracker: read the item itself, not a list of titles.
+- Durable lessons never live in a handoff. A lesson learned in a session lands in Gotchas &
+  Lessons Learned, and discovered work in the external tracker, before the work merges — handoff
+  files are local state outside the repo's history, and are retired once the work lands. If a
+  one-line entry can go in now, write it at park time; otherwise name it under the handoff's
+  **Next action**, and the session that resumes lands it before the work merges.
 
 ## Recent Snapshot Learnings & Insights
 1. **1Password API Rate Limiting**: High workload counts can cause ExternalSecret refresh cycles to exceed 1Password's rate limits. `refreshInterval` has been scaled to `24h` / `6h` cycles to reduce authentication pressure.
