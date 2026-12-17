@@ -21,7 +21,7 @@ spec:
         - name: ghcr-pull
       containers:
         - name: web
-          image: ghcr.io/abradner/spritz:v202612130912@sha256:6315f82737384fa13606076742d6d1a750d109e1c4a91eeb1498ea3101da7710
+          image: ghcr.io/abradner/spritz:v202612170037@sha256:8c26873b9ffbc3cf79388c3d88035f6a8e3d98c0eb8d1fb10e7cd23d1c511ad7
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -133,7 +133,7 @@ spec:
         - name: ghcr-pull
       containers:
         - name: worker
-          image: ghcr.io/abradner/spritz:v202612130912@sha256:6315f82737384fa13606076742d6d1a750d109e1c4a91eeb1498ea3101da7710
+          image: ghcr.io/abradner/spritz:v202612170037@sha256:8c26873b9ffbc3cf79388c3d88035f6a8e3d98c0eb8d1fb10e7cd23d1c511ad7
           imagePullPolicy: IfNotPresent
           args: ["bundle", "exec", "rake", "temporal:run_worker"]
           ports:
