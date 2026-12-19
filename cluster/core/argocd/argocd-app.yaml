@@ -88,6 +88,16 @@ spec:
     targetRevision: 9.7.1
     helm:
       valuesObject:
+        global:
+          image:
+            # Security patch over the chart's v3.4.4: GHSA-32j2-vqvw-hj3m and
+            # GHSA-43vj-mr2c-f2gw (9.9, repo-server command execution) and
+            # GHSA-w7rw-fg89-2cjf (unauthenticated API-server crash), all fixed
+            # in 3.4.19. No argo-cd chart ships 3.4.19 (3.4.6+ is chart 10.x,
+            # a major move), so the image is pinned over chart 9.7.1. Delete
+            # this block when the chart moves to one whose appVersion is
+            # 3.4.19 or later. Same pin on zagreus (cluster/zagreus/core/argocd.yaml).
+            tag: v3.4.19
         configs:
           params:
             server.insecure: true

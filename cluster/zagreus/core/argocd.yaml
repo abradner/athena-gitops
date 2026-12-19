@@ -19,6 +19,10 @@ spec:
       releaseName: argocd
       valuesObject:
         global:
+          # Security patch over the chart's v3.4.4; see the same pin and its
+          # reasons in athena's cluster/core/argocd/argocd-app.yaml.
+          image:
+            tag: v3.4.19
           # Argo's own NetworkPolicies: only Argo talks to repo-server and
           # redis, which otherwise answer anyone on the pod network.
           networkPolicy:
