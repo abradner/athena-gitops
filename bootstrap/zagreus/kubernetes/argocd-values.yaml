@@ -13,6 +13,8 @@
 #
 # Keep the shared settings in step with athena's argocd-values.yaml.
 global:
+  image:
+    tag: v3.4.19  # security pin over chart 9.7.1; see cluster/core/argocd/argocd-app.yaml
   networkPolicy:
     create: true
   nodeSelector:
