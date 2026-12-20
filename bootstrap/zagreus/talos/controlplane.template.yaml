@@ -1,3 +1,7 @@
+# zagreus's control plane is a VM since 16 Nov 2026: apply-control.sh applies
+# controlplane-vm.patch.yaml over this template, which is still written for
+# the CM5 control plane before it, as follows.
+#
 # zagreus control-plane nodes: CM5 4 GB Lite (no eMMC). Talos 1.14 is
 # flashed to the SD card from the Image Factory schematic in
 # worker-cm5.schematic.yaml (official overlay plus the kernel argument
