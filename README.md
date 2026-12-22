@@ -16,6 +16,7 @@ via [External Secrets Operator](https://external-secrets.io/).
 | `cluster/cluster-core.yaml`, `cluster/cluster-apps.yaml` | The two child Applications that own `cluster/core` and `cluster/apps` respectively. |
 | `cluster/projects.yaml` | AppProjects: `core` (this repo + pinned chart repos, infra namespaces) and `pmn` (`pmn-workloads` → `pmn-*` namespaces only). |
 | `scripts/validate_yaml.sh` | Syntactic YAML validation (yq), run by the pre-commit hook and CI. |
+| `scripts/check_secrets.sh` | Secret scan (gitleaks) of the history, or of staged changes with `--staged`. Known non-secrets are listed in `.gitleaksignore`. |
 
 ## How syncing works
 
@@ -31,11 +32,14 @@ and where.
 
 ## Validation
 
-- Local: a pre-commit hook runs `scripts/validate_yaml.sh` (install `yq` via
-  `mise install`).
+- Local: the pre-commit hook in `scripts/hooks/` runs `scripts/validate_yaml.sh`
+  and `scripts/check_secrets.sh --staged`. Turn it on once per clone with
+  `git config core.hooksPath scripts/hooks`, and install `yq` and `gitleaks`
+  with `mise install`.
 - CI: `.github/workflows/validate.yaml` runs the same syntax check plus
-  [kubeconform](https://github.com/yannh/kubeconform) schema validation on
-  every push and pull request.
+  [kubeconform](https://github.com/yannh/kubeconform) schema validation and a
+  [gitleaks](https://github.com/gitleaks/gitleaks) scan of the whole history
+  on every push and pull request.
 
 ## Related repositories
 

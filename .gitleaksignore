@@ -1,0 +1,21 @@
+# Findings gitleaks reports in this repo's history that are not secrets.
+# One fingerprint per line: <commit>:<file>:<rule>:<line at that commit>.
+# A fingerprint names one line in one commit, so it excuses nothing else in
+# that file and nothing added later. Add a line here only after reading what
+# it matched; never to make a red check go green.
+#
+# bootstrap/talos/*.template.yaml: commented examples from Talos's own
+# generated config (registry auth, encryption-secret and certificate samples).
+# cluster/apps/spritz-staging/spritz/config.yaml: a config flag's value.
+# cluster/zagreus/waker/tests/test_sharing.py: a PEM header in a test fixture.
+9aec3714f03920298197b9230a3e733e2c1aa756:cluster/zagreus/waker/tests/test_sharing.py:private-key:510
+b4159b68166f4cdba7696b6cb384097533c2a70e:cluster/apps/spritz-staging/spritz/config.yaml:generic-api-key:58
+c97d6451737597d9957e141be70b469c35fc758c:cluster/zagreus/waker/tests/test_sharing.py:private-key:593
+d7dc5b1d638bcb268d80b8afca8e9be2e90fce98:bootstrap/talos/controlplane.template.yaml:generic-api-key:225
+d7dc5b1d638bcb268d80b8afca8e9be2e90fce98:bootstrap/talos/controlplane.template.yaml:generic-api-key:527
+d7dc5b1d638bcb268d80b8afca8e9be2e90fce98:bootstrap/talos/worker.template.yaml:generic-api-key:227
+d7dc5b1d638bcb268d80b8afca8e9be2e90fce98:bootstrap/talos/worker.template.yaml:generic-api-key:436
+d7dc5b1d638bcb268d80b8afca8e9be2e90fce98:bootstrap/talos/worker.template.yaml:generic-api-key:441
+d7dc5b1d638bcb268d80b8afca8e9be2e90fce98:bootstrap/talos/worker.template.yaml:generic-api-key:448
+d7dc5b1d638bcb268d80b8afca8e9be2e90fce98:bootstrap/talos/worker.template.yaml:generic-api-key:454
+d7dc5b1d638bcb268d80b8afca8e9be2e90fce98:bootstrap/talos/worker.template.yaml:generic-api-key:547

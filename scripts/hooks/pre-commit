@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# The repository's pre-commit hook. Turn it on once per clone:
+#
+#   git config core.hooksPath scripts/hooks
+#
+# Worktrees share the clone's config, so that covers them too.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+./scripts/validate_yaml.sh
+./scripts/check_secrets.sh --staged
