@@ -106,8 +106,8 @@ spec:
 # too, so scaling this to zero slows rendering and breaks nothing. More than
 # two replicas buys nothing until the app's slot count (3) is raised.
 #
-# Same file as the supervisor on purpose: deimos excludes solid-queue.yaml,
-# and a renderer with no writable database there would only fail.
+# Same file as the supervisor on purpose: the secondary zone's Application
+# excludes solid-queue.yaml, so the renderer stays out of it with the supervisor.
 #
 # NEEDS an image that contains config/queue_variants.yml (abradner/spritz
 # #942); on an older image this container exits at boot.

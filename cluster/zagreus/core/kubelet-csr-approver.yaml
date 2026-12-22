@@ -1,7 +1,7 @@
 # Approves kubelet serving-certificate CSRs. Needed as a pair with
 # serverTLSBootstrap: true in bootstrap/zagreus/talos; without it `kubectl
 # logs` and metrics against a node fail TLS verification. Same chart and pin
-# as athena and deimos.
+# as athena and boreas.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

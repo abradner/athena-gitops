@@ -1,5 +1,5 @@
 # Argo CD values for zagreus, the CI build cluster. Smaller than athena's,
-# like deimos's: no ApplicationSets, no SSO, no notifications, no UI exposed
+# like boreas's: no ApplicationSets, no SSO, no notifications, no UI exposed
 # (manage it with `argocd --core` or kubectl over the admin network).
 #
 # The application controller and the API server run on the control plane.
