@@ -24,7 +24,7 @@ spec:
       # One web pod per node where the nodes allow it. Two on one Pi share
       # its four cores and its memory, so one busy neighbour slows both and
       # losing that node loses both. Soft: a pod beside another beats a pod
-      # left Pending while a node is down or the zone has only one (deimos).
+      # left Pending while a node is down or the zone has only one (boreas).
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname

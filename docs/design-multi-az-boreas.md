@@ -296,6 +296,11 @@ pod holds few connections to the shared database.
 
 ## 4c. Revision, 2026-09-05 — Deimos becomes the second zone
 
+> **Historical.** deimos was decommissioned on 2026-11-07 and boreas is the
+> second zone. Its tree (`cluster/deimos/`), its Argo CD values and its two
+> runbooks have been removed from this repo; `git log` has them. This section
+> stays as the record of why it was built and what it cost.
+
 The DR host lost a second drive from an already-degraded array, its pool
 suspended, and the box is unreachable until someone can be physically present
 about a week from now. Phase 1 said "resolve the degraded pool before anything

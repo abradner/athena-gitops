@@ -6,7 +6,7 @@
 # cluster/ (recurse defaults to false), and cluster/zagreus is a subdirectory.
 #
 # Every Application and AppProject in this tree is prefixed `zagreus-`, for
-# the same reason as deimos's prefix: applied to the wrong cluster, an
+# the same reason as boreas's prefix: applied to the wrong cluster, an
 # unprefixed root would repoint that cluster's own root here.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
