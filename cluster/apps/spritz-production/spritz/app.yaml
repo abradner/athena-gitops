@@ -34,7 +34,7 @@ spec:
               app: spritz-web
       containers:
         - name: web
-          image: ghcr.io/abradner/spritz:v202612130734@sha256:0d4684f5258b1456a745c610757a61e81fffa5d85409109a951dc23c71b21370
+          image: ghcr.io/abradner/spritz:v202612200423@sha256:55d1e5aa7204f0d92005aa73bfff2788b31a3f5e68e8f581c7c54223a2967cd7
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
