@@ -127,6 +127,16 @@ refuses "missing key file" REPO_URL=https://github.com/example/gitops.git GITHUB
 refuses "ssh URL" REPO_URL=git@github.com:example/gitops.git GITHUB_APP_ID=1 GITHUB_APP_INSTALLATION_ID=2 "GITHUB_APP_PRIVATE_KEY_FILE=$work/app.pem"
 refuses "app id that is not a number" REPO_URL=https://github.com/example/gitops.git GITHUB_APP_ID=abc GITHUB_APP_INSTALLATION_ID=2 "GITHUB_APP_PRIVATE_KEY_FILE=$work/app.pem"
 refuses "wrong kube context" "${good[@]}" EXPECT_CONTEXT=othercluster
+refuses "repository name that is not a valid Secret name" REPO_URL=https://github.com/example/My_Repo.git GITHUB_APP_ID=1 GITHUB_APP_INSTALLATION_ID=2 "GITHUB_APP_PRIVATE_KEY_FILE=$work/app.pem"
+refuses "SECRET_NAME that is not a valid Secret name" "${good[@]}" SECRET_NAME=Repo_Other
+
+echo "A repository with an awkward name loads under an explicit SECRET_NAME"
+if run REPO_URL=https://github.com/example/My_Repo.git GITHUB_APP_ID=1 GITHUB_APP_INSTALLATION_ID=2 "GITHUB_APP_PRIVATE_KEY_FILE=$work/app.pem" SECRET_NAME=repo-my-repo \
+   && [ "$(yq '.data.url' "$work/applied-1.yaml" | base64 -d)" = https://github.com/example/My_Repo.git ]; then
+  pass "applied, with the URL unchanged"
+else
+  fail "not applied, or the URL was altered"
+fi
 
 if [ "$failures" -gt 0 ]; then
   echo "❌ $failures check(s) failed." >&2

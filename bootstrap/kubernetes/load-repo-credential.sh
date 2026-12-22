@@ -18,7 +18,8 @@ set -euo pipefail
 #
 # REPO_URL must be the exact string the Applications use as repoURL: Argo CD
 # matches a repository Secret to a source by URL.
-# SECRET_NAME defaults to repo-<repo name>.
+# SECRET_NAME defaults to repo-<repo name>; set it when the repository's name
+# is not a valid Secret name.
 
 fail() { echo "❌ $1" >&2; exit 1; }
 
@@ -61,6 +62,13 @@ grep -q -- "-----BEGIN [A-Z ]*PRIVATE KEY-----" "$key" || fail "The private key 
 
 repo_name="$(basename "$REPO_URL" .git)"
 name="${SECRET_NAME:-repo-$repo_name}"
+# A repository name can hold characters a Secret name cannot (uppercase, "_").
+# Say so here, by name, instead of letting kubectl reject it after the
+# namespace has already been applied. Not rewritten silently: two repositories
+# could then land on one Secret.
+if ! [[ "$name" =~ ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$ ]] || [ "${#name}" -gt 253 ]; then
+  fail "'$name' is not a valid Secret name (lowercase letters, digits, '-' and '.'). Set SECRET_NAME."
+fi
 
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
 kubectl create secret generic "$name" -n argocd \
