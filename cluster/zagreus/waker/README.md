@@ -5,7 +5,7 @@ A guided tour of the source and its behaviour, with diagrams, is in
 
 One pod on the control plane. It keeps zagreus's amd64 runner nodes asleep
 until the classic runners can't keep up, wakes them through Intel AMT, and
-puts them back to sleep after an idle hour. It also sets each zagreus scale
+puts them back to sleep after 20 idle minutes. It also sets each zagreus scale
 set's `maxRunners` to the slots on the nodes that are awake, and shares
 the CI slots between spritz and Simplytics by their queues ("Sharing").
 
@@ -366,7 +366,7 @@ that fell back to an amd64 node holds it until it takes a job, and its
 replacement goes to the arm nodes it prefers. `kube-system` pods don't count,
 because the drain moves them. On 23 Oct both coredns replicas sat on
 zag-amd64-01. `../core/coredns-pdb.yaml` makes the drain move one at a time.
-A node idle for `idleMinutes` (60) is a candidate for sleep.
+A node idle for `idleMinutes` (20) is a candidate for sleep.
 
 **Caps go down at once and up at once.** There is one exception, the
 first pass after a start. If that pass can't read a node's Lease and has
@@ -437,7 +437,7 @@ GitHub's queue, so:
 - *Shared-label jobs count only after the 60 s grace.* A job asking for
   labels a classic runner also carries may still be taken by one after
   the waker has woken a node for it: a node woken for nothing, for up to
-  an idle hour.
+  `idleMinutes`.
 - *A run's later jobs are not queued yet.* Jobs behind `needs:` reach the
   queue only when the jobs they need finish, so a wake is sized to what is
   queued now. A second wave waits the 180 s cooldown and a boot (about a
@@ -475,7 +475,7 @@ restarts, a free slot's worth of jobs a pass. A slot that stays free for
 15 min beside waiting jobs means GitHub is not dispatching them to that set,
 and more room would not help. After the 6 h the jobs count again, so a
 backlog set aside while dispatch was broken comes back and can wake a node.
-A true orphan costs one wake and about an idle hour every 6 h, instead of a
+A true orphan costs one wake and about 20 idle minutes every 6 h, instead of a
 wake every idle cycle. Nodes are counted by their room on paper
 (`compute_caps`), so sets sharing a node share its memory when the waker
 works out how many nodes to wake. The steps, for each node:
@@ -496,8 +496,27 @@ person to look at. The node is held in a 30 min backoff and annotated
 
 ## Sleep
 
-The trigger is the last node in order that has been idle for 60 min, while no
-set it serves has unmet demand. The steps:
+The trigger is the last node in order that has been idle for 20 min
+(`idleMinutes`), while no set it serves has unmet demand.
+
+**Why 20 minutes (22 Dec 2026; 60 before).** The 7,375 heavy spritz jobs of
+28 Oct to 15 Nov 2026, replayed through a simplified model of this waker
+(two always-on slots, then 3, 4 and 2 on the metal nodes; 105 s to wake,
+270 s to sleep):
+
+| `idleMinutes` | Awake but idle, node-hours a day | Wakes a day | Mean job wait |
+|---|---|---|---|
+| 10 | 5.9 | 18.0 | 297 s |
+| 20 | 8.2 | 14.3 | 291 s |
+| 30 | 10.1 | 11.7 | 285 s |
+| 60 | 14.8 | 8.5 | 279 s |
+
+The model leaves out Simplytics' jobs, the image builder, caps and floors, so
+read the rows against each other, not as forecasts. On the nodes' own record
+for 1 to 22 Dec, 20 minutes would have cut idle time from 5.7 to 2.4
+node-hours a day, for 5.1 wakes a day instead of 4.9. Undo: set it back to 60.
+
+The steps:
 
 1. **Lower the caps** as if the node were gone, then wait 15 s for the
    listeners to restart.
@@ -922,7 +941,7 @@ has been proven. Turn Wake-on-LAN on only after a test from S5.
    - a dummy name written to the asleep list reached `talos:waker_asleep_by_node` in obs-metrics within 170 s, inside the 180 s publish lead.
 
    Alex answered the three open questions on 23 Oct 2026:
-   - the idle timeout stays at 60 minutes;
+   - the idle timeout stays at 60 minutes (20 since 22 Dec 2026, "Sleep");
    - core does not join as core (if the box becomes a cluster node, it joins
      under a new name, and gets listed in `waker.conf` then);
    - arm64 stays always-on, which means the waker manages the amd64 nodes

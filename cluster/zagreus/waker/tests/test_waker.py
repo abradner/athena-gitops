@@ -803,8 +803,9 @@ class Choose(unittest.TestCase):
     def test_sleep_waits_for_the_idle_timeout_and_takes_the_last_node_first(self):
         st = states(**{"zag-amd64-01": {}, "zag-amd64-02": {}})
         idle = {"zag-amd64-01": T0, "zag-amd64-02": T0}
-        self.assertIsNone(w.choose_sleep(self.cfg, st, idle, {}, {}, T0 + 59 * 60))
-        self.assertEqual(w.choose_sleep(self.cfg, st, idle, {}, {}, T0 + 60 * 60), "zag-amd64-02")
+        timeout = self.cfg["idleMinutes"] * 60
+        self.assertIsNone(w.choose_sleep(self.cfg, st, idle, {}, {}, T0 + timeout - 1))
+        self.assertEqual(w.choose_sleep(self.cfg, st, idle, {}, {}, T0 + timeout), "zag-amd64-02")
 
     def test_no_sleep_while_a_set_the_node_serves_is_hungry(self):
         st = states(**{"zag-amd64-01": {"ready": False, "asleep": True}, "zag-amd64-02": {}})
