@@ -110,7 +110,7 @@ footer { margin-top: 64px; color: var(--muted); font-size: 14px; border-top: 1px
 <header class="hero">
   <div class="eyebrow">athena-gitops · cluster/zagreus/waker</div>
   <h1>zagreus waker</h1>
-  <p class="lede">One pod on zagreus's control plane runs this loop every 30 seconds. It keeps the three amd64 runner nodes asleep until the always-on classic runners can't keep up. It wakes them through Intel AMT when work queues, and puts them back to sleep after an hour idle. All along, it tells GitHub how many jobs each zagreus scale set may take.</p>
+  <p class="lede">One pod on zagreus's control plane runs this loop every 30 seconds. It keeps the three amd64 runner nodes asleep until the always-on classic runners can't keep up. It wakes them through Intel AMT when work queues, and puts them back to sleep after 20 idle minutes. All along, it tells GitHub how many jobs each zagreus scale set may take.</p>
 </header>
 
 <h2 id="why">Why maxRunners, not only power</h2>
@@ -160,7 +160,7 @@ flowchart TD
   F --> G[unmet demand per set]
   G --> W{a sleeping node has room for unmet demand?}
   W -- yes, not in cooldown --> WK[wake it - full mode only]
-  W -- no --> S{a node idle 60 min, nothing unmet it serves, no unplaced runner?}
+  W -- no --> S{a node idle 20 min, nothing unmet it serves, no unplaced runner?}
   S -- yes --> SL[put it to sleep - full mode only]
   S -- no --> Z[next pass]
 </pre>
@@ -243,7 +243,7 @@ sequenceDiagram
 <p class="src">waker.py: wake_many (line 1454), _power_on (1516)</p>
 
 <h2 id="sleep">Sleep</h2>
-<p>A sleep happens to the last node in order that has been idle for 60 minutes, while no set it serves has unmet demand, no runner is waiting for a node, every ceiling is known, and the pass isn't degraded. The node must also be one the waker can wake again (AMT, or Wake-on-LAN). "Idle" means no pod other than DaemonSets, static pods and <code>kube-system</code>. An idle warm runner still holds its node.</p>
+<p>A sleep happens to the last node in order that has been idle for 20 minutes, while no set it serves has unmet demand, no runner is waiting for a node, every ceiling is known, and the pass isn't degraded. The node must also be one the waker can wake again (AMT, or Wake-on-LAN). "Idle" means no pod other than DaemonSets, static pods and <code>kube-system</code>. An idle warm runner still holds its node.</p>
 <pre class="mermaid">
 sequenceDiagram
   participant W as waker
