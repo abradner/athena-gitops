@@ -30,6 +30,9 @@ jobs:
       # Shares this job for its yq install. Guards the worker DHCP
       # search-domain override through apply-worker.sh (AGENTS.md Gotcha #7).
       - run: ./scripts/test_apply_worker.sh
+      # Also here for the yq install. Runs load-repo-credential.sh against a
+      # wrapper kubectl: the key must reach the Secret and never a command line.
+      - run: ./scripts/test_load_repo_credential.sh
 
   secret-scan:
     name: Secret scan (gitleaks)

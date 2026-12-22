@@ -36,7 +36,8 @@ bootstrap/
     ├── provision.sh        # Installs Gateway API, Helm, Cilium, and ArgoCD (Helm chart)
     ├── cilium-values.yaml  # Cilium Helm values (single source of truth for CNI config)
     ├── argocd-values.yaml  # ArgoCD bootstrap values (adopted by cluster/core/argocd after root sync)
-    └── load1p-account-token.sh # Injects 1Password Token for External Secrets
+    ├── load1p-account-token.sh # Injects 1Password Token for External Secrets
+    └── load-repo-credential.sh # Gives Argo CD a credential for a Git repository (GitHub App)
 ```
 
 > **Note:** `athena.zsh` is gitignored, so a fresh clone cannot run the DR
@@ -257,7 +258,19 @@ ArgoCD is now running, but it cannot sync workloads from GitHub until the Extern
    cd ../../
    ```
 
-2. **Apply the Root Application:**
+2. **Load a repository credential, if a repository needs one:**
+   Argo CD reads a public repository with no credential. For a repository it cannot read anonymously, give it a GitHub App installation before the root is applied. This step cannot be left to External Secrets: Argo CD installs External Secrets from a repository, so it has to be able to read that repository first.
+
+   ```bash
+   REPO_URL=https://github.com/<owner>/<repo>.git \
+   GITHUB_APP_ID=<id> GITHUB_APP_INSTALLATION_ID=<id> \
+   GITHUB_APP_PRIVATE_KEY_FILE=<path to a 0600 .pem, or - for stdin> \
+   EXPECT_CONTEXT=<cluster> bootstrap/kubernetes/load-repo-credential.sh
+   ```
+
+   `REPO_URL` must be the exact string the Applications use as `repoURL`. Keep the key off the command line and out of the environment: pass a file, or pipe it in. Skipped when it is needed, the root Application reports that authentication is required and nothing syncs.
+
+3. **Apply the Root Application:**
    Instead of applying manifests manually, apply the top-level "App of Apps". This single command tells ArgoCD to recursively sync both `cluster/core` (External Secrets Operator) and `cluster/apps` (Workloads). ArgoCD respects sync waves, ensuring CRDs are installed before secret manifests are parsed.
 
    ```bash

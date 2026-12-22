@@ -121,6 +121,10 @@ EXPECT_CONTEXT=zagreus KUBECONFIG=~/.kube/config-zagreus bootstrap/kubernetes/lo
 KUBECONFIG=~/.kube/config-zagreus kubectl apply -f cluster/zagreus/root.yaml
 ```
 
+If a repository Argo CD syncs needs a credential, load it between those two
+last commands with `bootstrap/kubernetes/load-repo-credential.sh`
+(`EXPECT_CONTEXT=zagreus`; usage in `bootstrap/README.md`, step 6).
+
 ### 5. Workers
 
 Boot each worker in maintenance mode, wiping a reused disk first. Until its
