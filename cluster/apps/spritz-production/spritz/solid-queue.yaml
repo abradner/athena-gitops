@@ -41,7 +41,7 @@ spec:
         - name: ghcr-pull
       containers:
         - name: jobs
-          image: ghcr.io/abradner/spritz:v202612200423@sha256:55d1e5aa7204f0d92005aa73bfff2788b31a3f5e68e8f581c7c54223a2967cd7
+          image: ghcr.io/abradner/spritz:v202612220530-hotfix-crafted-path-e52d919@sha256:3695ec4af9f6f1f77f594db6a598b0d79a257f3495868a30504570c8a615a84b
           imagePullPolicy: IfNotPresent
           args: ["bin/jobs"]
           ports:
@@ -216,7 +216,7 @@ spec:
               spritz/render-pool: variants
       containers:
         - name: jobs
-          image: ghcr.io/abradner/spritz:v202612200423@sha256:55d1e5aa7204f0d92005aa73bfff2788b31a3f5e68e8f581c7c54223a2967cd7
+          image: ghcr.io/abradner/spritz:v202612220530-hotfix-crafted-path-e52d919@sha256:3695ec4af9f6f1f77f594db6a598b0d79a257f3495868a30504570c8a615a84b
           imagePullPolicy: IfNotPresent
           args: ["bin/jobs"]
           env:
