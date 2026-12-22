@@ -16,6 +16,7 @@ via [External Secrets Operator](https://external-secrets.io/).
 | `cluster/cluster-core.yaml`, `cluster/cluster-apps.yaml` | The two child Applications that own `cluster/core` and `cluster/apps` respectively. |
 | `cluster/projects.yaml` | AppProjects: `core` (this repo + pinned chart repos, infra namespaces) and `pmn` (`pmn-workloads` → `pmn-*` namespaces only). |
 | `scripts/validate_yaml.sh` | Syntactic YAML validation (yq), run by the pre-commit hook and CI. |
+| `bootstrap/kubernetes/load-repo-credential.sh` | Gives Argo CD a GitHub App credential for a Git repository it cannot read anonymously. Loaded by hand at bootstrap. |
 
 ## How syncing works
 
