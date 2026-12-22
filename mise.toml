@@ -1,2 +1,3 @@
 [tools]
 yq = "4" # For scripts/validate_yaml.sh and git precommit hook
+gitleaks = "8.30.1" # For scripts/check_secrets.sh; same version as GITLEAKS_IMAGE in validate.yaml

@@ -12,6 +12,7 @@ on:
 env:
   YQ_IMAGE: docker.io/mikefarah/yq:4.44.3@sha256:5b3d851bf28b04ef902fee86305f4dd7e063919c1cafedab2042adb16221c025
   KUBECONFORM_IMAGE: ghcr.io/yannh/kubeconform:v0.6.7@sha256:0925177fb05b44ce18574076141b5c3d83235e1904d3f952182ac99ddc45762c
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
 
 jobs:
   yaml-syntax:
@@ -29,6 +30,22 @@ jobs:
       # Shares this job for its yq install. Guards the worker DHCP
       # search-domain override through apply-worker.sh (AGENTS.md Gotcha #7).
       - run: ./scripts/test_apply_worker.sh
+
+  secret-scan:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      # Full history: a secret added in one commit and removed in the next is
+      # still in the repository, and a shallow clone would not show it.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: ./scripts/ci/install_from_image.sh "$GITLEAKS_IMAGE" /usr/bin/gitleaks gitleaks
+      # First show the check can fail, then run it. A scanner that is broken
+      # or misconfigured reports "no leaks found" just as a clean repo does.
+      - run: ./scripts/test_check_secrets.sh
+      - run: ./scripts/check_secrets.sh
 
   waker-tests:
     name: zagreus waker unit tests

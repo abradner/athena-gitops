@@ -79,7 +79,7 @@ Foundational cluster integrations:
 
 ## Agent Guidelines & Operation
 - **Argo App Instantiation**: The `pmn` ApplicationSet in `cluster/apps/pmn-appset.yaml` generates sync targets per application and environment. (Historically the `GenerateArgocd` orchestrator in `tools-workflow` emitted per-environment manifest files; if that tool still regenerates `pmn-dev*.yaml` files it must be updated to edit the ApplicationSet lists instead, or its output will conflict with the ApplicationSet-owned Applications.)
-- **Syntactic Validation Only**: This repository uses syntactical YAML verification. Do not attempt behavioural spec logic. A `.git/hooks/pre-commit` hook uses `yq` (via `mise.toml`) to run `./scripts/validate_yaml.sh`, preventing structurally invalid commits.
+- **Syntactic Validation Only**: This repository uses syntactical YAML verification. Do not attempt behavioural spec logic. The pre-commit hook in `scripts/hooks/` (turned on with `git config core.hooksPath scripts/hooks`; tools from `mise.toml`) runs `./scripts/validate_yaml.sh`, preventing structurally invalid commits, and `./scripts/check_secrets.sh --staged`. CI runs the same secret scan over the whole history. A finding is fixed by removing the secret and rotating it, not by adding to `.gitleaksignore`: that file is for matches that were read and are not secrets.
 - **Do Not Hardcode Secrets**: All sensitive values must be templated and sourced from 1Password. If you encounter plaintext certs or tokens in committed files, flag them immediately.
 
 ## 8. Working Rules
