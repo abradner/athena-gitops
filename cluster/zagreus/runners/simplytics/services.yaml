@@ -61,10 +61,12 @@ spec:
         # Two per always-on VM this set may use: zag-amd64vm-02 and -03 (23 Dec
         # 2026). -01 hosts Argo's repo-server and redis (the affinity below).
         # Each VM has 6.66 GiB and 3.74 CPU left after its DaemonSets; two pods
-        # request 6 GiB and 3 CPU. A VM running a spritz heavy pod or this org's
-        # amd64 builder (builders.yaml) has room for none, and the pods wait
-        # Pending. Spritz's first, no-wake jobs use the same VMs, so don't go
-        # past two a VM. Back to 2 if either VM leaves service.
+        # request 6 GiB and 3 CPU. A VM running a heavy pod (spritz's or this
+        # org's ci.yaml) or this org's amd64 builder (builders.yaml) has room
+        # for none, and the pods wait Pending. That is deliberate: no other set
+        # carries these labels, so a waiting claim keeps the job from no one.
+        # Spritz's first, no-wake jobs use the same VMs, so don't go past two a
+        # VM. Back to 2 if either VM leaves service.
         maxRunners: 4
         listenerTemplate:
           spec:
