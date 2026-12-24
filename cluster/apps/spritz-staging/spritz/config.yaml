@@ -213,3 +213,20 @@ data:
   MESSAGING_PROVIDER_CONNECT_TIMEOUT_SECONDS: "5"
   MESSAGING_PROVIDER_READ_TIMEOUT_SECONDS: "10"
   MESSAGING_TEMPORAL_RPC_TIMEOUT_SECONDS: "5"
+  # abradner/spritz#1792: invitations by email. All four are REQUIRED at boot by
+  # app images from that PR onward, in every process; a missing or bad value
+  # stops the boot and names the key. Older images ignore them, so they land
+  # BEFORE the image. Pods read them at start: restart after a change.
+  #
+  # ENABLED stays "false" until Alex says otherwise. A couple also needs the
+  # app's `invitation_email` flag, and staging emails only the addresses on
+  # PERSONAL_NOTES_MAIL_ALLOWLIST.
+  INVITATION_EMAIL_ENABLED: "false"
+  # Mails in any 24 hours, for one couple and for everybody. Every couple shares
+  # the one relay account above, and so do passwords, sign-in links, save the
+  # dates and notes, which are not counted here: keep the total well below what
+  # the account allows. The couple's may not be more than the total.
+  INVITATION_EMAIL_DAILY_PER_COUPLE: "200"
+  INVITATION_EMAIL_DAILY_TOTAL: "400"
+  # Guests in one send, against a mistaken "select all".
+  INVITATION_EMAIL_MAX_SEATS: "500"
