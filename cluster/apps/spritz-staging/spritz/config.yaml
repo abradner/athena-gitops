@@ -218,6 +218,19 @@ data:
   MESSAGING_PROVIDER_CONNECT_TIMEOUT_SECONDS: "5"
   MESSAGING_PROVIDER_READ_TIMEOUT_SECONDS: "10"
   MESSAGING_TEMPORAL_RPC_TIMEOUT_SECONDS: "5"
+  # abradner/spritz#1752: the RSVP page's timings, in whole seconds. All four are
+  # REQUIRED at boot by app images from that PR onward, in every process; a
+  # missing or bad value stops the boot and names the key. Older images ignore
+  # them, so they land BEFORE the image. Pods read them at start: restart after
+  # a change.
+  # ANSWER_TIMEOUT: how long a guest waits to hear that an answer was saved.
+  # RESEND: how long before it is sent again; less than ANSWER_TIMEOUT and DRAIN.
+  # DRAIN: how long a closed page goes on saving. REMEMBERED: how long the
+  # server keeps a page's place; at least the other three together.
+  RSVP_WRITE_ANSWER_TIMEOUT_SECONDS: "8"
+  RSVP_WRITE_RESEND_SECONDS: "5"
+  RSVP_WRITE_DRAIN_SECONDS: "10"
+  RSVP_WRITE_REMEMBERED_SECONDS: "3600"
   # abradner/spritz#1792: invitations by email. All four are REQUIRED at boot by
   # app images from that PR onward, in every process; a missing or bad value
   # stops the boot and names the key. Older images ignore them, so they land
