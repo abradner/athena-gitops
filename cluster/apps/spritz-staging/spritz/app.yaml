@@ -21,7 +21,7 @@ spec:
         - name: ghcr-pull
       containers:
         - name: web
-          image: ghcr.io/abradner/spritz:v202612240021-hotfix-log-privacy-637d85e@sha256:f69e31d6b75754dfcc09367c00158196fdf425abe2a1ca9529ce07f872ae5cc5
+          image: ghcr.io/abradner/spritz:v202612240424@sha256:f72ff481eac230c99e6560f453bdb267f2dfc276ce4dd93dcbf34cab901699d8
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -154,7 +154,7 @@ spec:
         - name: ghcr-pull
       containers:
         - name: worker
-          image: ghcr.io/abradner/spritz:v202612240021-hotfix-log-privacy-637d85e@sha256:f69e31d6b75754dfcc09367c00158196fdf425abe2a1ca9529ce07f872ae5cc5
+          image: ghcr.io/abradner/spritz:v202612240424@sha256:f72ff481eac230c99e6560f453bdb267f2dfc276ce4dd93dcbf34cab901699d8
           imagePullPolicy: IfNotPresent
           args: ["bundle", "exec", "rake", "temporal:run_worker"]
           ports:
