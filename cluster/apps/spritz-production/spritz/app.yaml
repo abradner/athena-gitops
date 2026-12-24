@@ -97,6 +97,22 @@ spec:
             - configMapRef:
                 name: cluster-overrides
                 optional: true
+          # A slow cold start can outlast the liveness probe, which gives up
+          # about 90 s in (30 s delay, then three failures 30 s apart) and
+          # restarts a container that was still booting. db:prepare runs
+          # before the server listens, so the port refuses connections until
+          # then. The startup probe holds liveness and readiness off for up to
+          # 5 minutes (60 x 5 s), then restarts a container that never came up.
+          startupProbe:
+            httpGet:
+              path: /up
+              port: 8080
+              # Same path, port and Host as the liveness probe.
+              httpHeaders:
+                - name: Host
+                  value: rabalex.wedding
+            periodSeconds: 5
+            failureThreshold: 60
           readinessProbe:
             httpGet:
               path: /up
