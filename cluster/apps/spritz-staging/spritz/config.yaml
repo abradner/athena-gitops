@@ -127,8 +127,13 @@ data:
   # guests' addresses, so this is an allowlist: comma-separated addresses,
   # "@domain", or "*". "" sends none (a Save the Date shows "Blocked"). Read
   # when an email is built; a missing key makes every such send raise.
-  # Alex, 29 Oct 2026: his own domain only, for testing on staging.
-  PERSONAL_NOTES_MAIL_ALLOWLIST: "@bradner.net"
+  # App images from abradner/spritz#1817 onward hold EVERY email to it, whatever
+  # sends it: password resets and sign-in links too. Older images check only
+  # personal notes and Save the Date. Pods read it at start: restart after a
+  # change.
+  # Alex, 24 Dec 2026: no test mail for now, so nobody is on it. To put back
+  # what was here (Alex, 29 Oct 2026, testing on staging): "@bradner.net"
+  PERSONAL_NOTES_MAIL_ALLOWLIST: ""
   # The Host the video transcoder's in-cluster calls arrive on (it calls the
   # web Service by name, http://spritz-web/). abradner/spritz #1093 exempts
   # /api/transcoder/* on exactly this host from the canonical-host redirect
