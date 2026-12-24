@@ -130,6 +130,175 @@ spec:
                       .log = .message
                     }
                   }
+
+                  # Normalise request paths on the Spritz web pods' JSON
+                  # lines, so requests group by route: variable segments
+                  # become placeholders and the query string is dropped. The
+                  # same idea, and the same placeholders, as the path rules in
+                  # otel-collector-app.yaml. It runs before anything below
+                  # copies the path, and covers lines that have a path but no
+                  # status (a request the proxy could not pass on).
+                  #
+                  # Where a rule here is coarser than the app's own, it
+                  # normalises more: a lone first segment is /:slug unless it
+                  # is one of the pages named below.
+                  #
+                  # Nothing in this program may use a `!` call. A remap that
+                  # fails at runtime ships its event as it arrived, not
+                  # normalised; without `!` it cannot fail.
+                  #
+                  #    in : .log = {"path":"//day//abc123/find","query":"a=b"}
+                  #    out: .log = {"path":"/day/:code/find"}
+                  ns = to_string(.kubernetes.pod_namespace) ?? ""
+                  container = to_string(.kubernetes.container_name) ?? ""
+                  text = to_string(.message) ?? ""
+                  damaged = jerr != null && match(text, r'(?i)^\s*\{|"(?:path|query|uri|url|remote_addr|proto|status|dur|method)"\s*:')
+                  if container == "web" && includes(["spritz-production", "spritz-staging"], ns) && (damaged || is_object(.log)) {
+                    fields = {}
+                    if damaged {
+                      # JSON that did not parse (cut short at either end,
+                      # broken, or behind other text). The path cannot be read
+                      # reliably, so its value goes.
+                      fields.line = replace(text, r'(?i)"(?:path|query|uri|url)"\s*:\s*(?:"(?:[^"\\]|\\.)*(?:"|\\?$)|[^",}\s][^,}]*)', "\"path\":\"[unparsed]\"")
+                      line, lerr = parse_regex(fields.line, r'(?s)^(?P<front>.*?)(?P<rest>,\s*"[a-z_]+"\s*:.*)$')
+                      if lerr == null && !match(to_string(line.front), r'\{\s*"') { fields.line = "[unparsed]" + to_string(line.rest) }
+                    } else {
+                      fields = object(.log) ?? {}
+                    }
+                    has_path = exists(fields.path)
+                    raw_path = if is_string(fields.path) { to_string(fields.path) ?? "" } else { "" }
+                    raw_query = to_string(fields.query) ?? ""
+                    del(fields.path)
+                    del(fields.query)
+
+                    # The other strings: copies of the path or the query, and
+                    # any path quoted in free text (an error message). Ids in
+                    # plain hex, such as a trace id, stay.
+                    fields = map_values(fields, recursive: true) -> |value| {
+                      if is_string(value) {
+                        s = to_string(value) ?? ""
+                        if length(raw_path) >= 8 { s = replace(s, raw_path, "[path]") }
+                        if length(raw_query) >= 6 { s = replace(s, raw_query, "[query]") }
+                        s = replace_with(s, r'(?i)(?P<before>(?:(?:[/\\]|%(?:25)*(?:2f|5c))+(?:t(?:[/\\]|%(?:25)*(?:2f|5c))+thanks|t|n|s|unsubscribe|day|rails(?:[/\\]|%(?:25)*(?:2f|5c))+active_storage)|\b(?:day|unsubscribe))(?:[/\\]|%(?:25)*(?:2f|5c))+)[^\s"<>]+') -> |m| {
+                          to_string(m.before) + ":token"
+                        }
+                        s = replace_with(s, r'(?i)(?P<kept>(?:[/\\]|%(?:25)*(?:2f|5c))[^\s"<>?#&]*?)(?:[?#&]|%(?:25)*(?:3f|23|26))[^\s"<>]*') -> |m| { to_string(m.kept) }
+                        replace_with(s, r'[A-Za-z0-9]{20,}') -> |m| {
+                          if match(m.string, r'^(?:[0-9a-f]+|[A-Z]?[a-z]{2,}(?:[A-Z][a-z]{2,})*)$') { m.string } else { "[redacted]" }
+                        }
+                      } else {
+                        value
+                      }
+                    }
+
+                    # A copy rule above can match a value that is not a copy;
+                    # these three are put back when they have their usual form.
+                    for_each(["time", "remote_addr", "trace_id"]) -> |_index, key| {
+                      usual = get(.log, [key]) ?? null
+                      if is_string(usual) && match(to_string(usual) ?? "", r'^[0-9a-fTZ.:+-]{1,40}$') {
+                        fields = set(fields, [key], usual) ?? fields
+                      }
+                    }
+
+                    if has_path {
+                      path = raw_path
+                      origin = ""
+                      url, uerr = parse_regex(path, r'(?is)^(?P<scheme>[a-z][a-z0-9+.-]*://)(?:[^/?#]*@)?(?P<host>[^/?#]*)(?P<rest>.*)$')
+                      if uerr == null {
+                        host = to_string(url.host)
+                        if !match(host, r'^[A-Za-z0-9.:\[\]-]*$') { host = "[host]" }
+                        origin = to_string(url.scheme) + host
+                        path = to_string(url.rest)
+                      }
+                      # 2 KB is far past any real path, and bounds the work.
+                      path = truncate(path, 2048)
+                      # Escaped letters, digits and separators are read as what
+                      # they stand for; then "//" and "/./" are squeezed.
+                      path = replace(path, r'(?i)%(?:25)+', "%")
+                      path = replace_with(path, r'(?i)%(?:2[def]|3[0-9]|[46][1-9a-f]|[57][0-9a]|5f|7e)') -> |m| { decode_percent(m.string) }
+                      path = replace_with(path, r'(?i)%(?:2[def]|3[0-9]|[46][1-9a-f]|[57][0-9a]|5f|7e)') -> |m| { decode_percent(m.string) }
+                      path = replace(path, r'(?i)\\|%2f|%5c', "/")
+                      path = replace(path, r'(?is)(?:[?#&;]|%3f|%23|%26|%3b).*$', "")
+                      path = replace(path, r'/(?:\.?/)+', "/")
+
+                      storage, serr = parse_regex(path, r'(?is)^(?P<before>.*?/)rails/active_storage/(?P<kind>[^/]+)/(?P<mode>proxy/|redirect/)?.')
+                      if serr == null {
+                        kind = downcase(to_string(storage.kind))
+                        mode = downcase(to_string(storage.mode))
+                        tail = ":key"
+                        if kind == "disk" {
+                          tail = ":key/:filename"
+                        } else if kind == "blobs" {
+                          tail = ":signed_id/:filename"
+                        } else if kind == "representations" {
+                          tail = ":signed_id/:variation/:filename"
+                        } else {
+                          kind = ":kind"
+                        }
+                        path = to_string(storage.before) + "rails/active_storage/" + kind + "/" + mode + tail
+                      } else if match(path, r'^/[A-Za-z0-9%-]+/?$') && !match(path, r'(?i)^/(?:up|app|day|portal|slideshow|find-invitation|qr_code)/?$') {
+                        path = "/:slug"
+                      } else if !starts_with(path, "/") && path != "*" && (path != "" || (origin == "" && raw_path != "")) {
+                        path = "[unparsed]"
+                      }
+
+                      # Segment by segment: what follows a route that carries an
+                      # id becomes a placeholder, wherever in the path it stands
+                      # and whatever stray characters the route's name has. After
+                      # one, only the known sub-pages, numbers and UUIDs stay.
+                      # Elsewhere a long run that is not made of words goes.
+                      route = ""
+                      last_route = ""
+                      masked = false
+                      segments = map_values(split(path, "/")) -> |segment| {
+                        segment = to_string(segment)
+                        name = replace(downcase(segment), r'%[0-9a-f]{2}|[^a-z0-9]', "")
+                        if match(segment, r'^\.{2,}$') {
+                          route = last_route
+                        } else if !match(segment, r'^[\s.]*$') {
+                          if route == "t" && name == "thanks" {
+                            name = "t"
+                          } else if includes(["t", "n", "s", "unsubscribe"], route) {
+                            segment = ":token"
+                            masked = true
+                          } else if route == "day" && !includes(["bingo", "missions", "seating", "album", "photos"], name) {
+                            segment = ":code"
+                            masked = true
+                          } else if match(segment, r'(?i)^(?:t|n|s|unsubscribe|day)(?:%[0-9a-f]{2}|[^a-z0-9%-])+[a-z0-9]') {
+                            segment = ":token"
+                            masked = true
+                          } else if masked && !match(segment, r'(?i)^(?:qr\.png|click|details|calendar\.ics|find|finder|claim|[0-9]+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$') {
+                            segment = "[redacted]"
+                          } else if !match(segment, r'(?i)^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$') {
+                            segment = replace_with(segment, r'[A-Za-z0-9]{20,}') -> |m| {
+                              if match(m.string, r'^[A-Z]?[a-z]{2,}(?:[A-Z][a-z]{2,})*$') { m.string } else { "[redacted]" }
+                            }
+                            if match(segment, r'^[A-Za-z0-9_=-]{20,}$') && !match(segment, r'^[a-z]+(?:[_-](?:[a-z]+|[0-9]{1,4}))*$') {
+                              segment = "[redacted]"
+                            }
+                          }
+                          route = name
+                          if includes(["t", "n", "s", "unsubscribe", "day"], name) { last_route = name }
+                        }
+                        segment
+                      }
+                      path = join(segments, "/") ?? "[unparsed]"
+                      path = replace_with(path, r'(?i)[^\s@"\x27<>/]+(?:@|%40)[A-Za-z0-9][^\s@"\x27<>/]*') -> |m| {
+                        if match(m.string, r'@[1-4]x\.[a-z]{3,4}$') { m.string } else { "[email]" }
+                      }
+                      path = replace_with(path, r'(?i)(?P<uuid>[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})|(?:\+|%2b)[0-9][0-9 ()-]{7,17}[0-9]|[0-9](?:[ -]?[0-9])+') -> |m| {
+                        if m.uuid != null {
+                          m.string
+                        } else if match(m.string, r'^(?:\+|%)') || match(m.string, r'^0[2-478](?:[ -]?[0-9]){8}$') {
+                          "[phone]"
+                        } else {
+                          m.string
+                        }
+                      }
+                      fields.path = origin + path
+                    }
+                    .log = if damaged { fields.line } else { fields }
+                  }
                   del(.message)
 
                   if is_object(.log) {
@@ -163,7 +332,7 @@ spec:
                     # log.message in that list - so synthesizing into
                     # .log.message alone was silently outranked by the field
                     # already there. Overwrite .log.msg directly instead.
-                    .log.msg = join!(
+                    .log.msg = join(
                       [
                         to_string(.log.method) ?? "?",
                         to_string(.log.path) ?? "?",
@@ -172,7 +341,7 @@ spec:
                         (to_string(.log.dur) ?? "?") + "ms"
                       ],
                       " "
-                    )
+                    ) ?? "?"
 
                     # 4. Grade request lines by their status. Thruster and Rails
                     #    log every request at INFO whatever it answered, so a
