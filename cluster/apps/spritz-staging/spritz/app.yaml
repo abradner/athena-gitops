@@ -35,6 +35,11 @@ spec:
             # under Kubernetes (unprivileged port start is 1024).
             - name: HTTP_PORT
               value: "8080"
+            # Thruster's own line per request is off: Rails already logs each
+            # page and API request with its status and time, and /metrics counts
+            # them. Thruster still logs one it could not pass on.
+            - name: LOG_REQUESTS
+              value: "0"
             # Explicit cap on request bodies at Thruster, ahead of Rails. Sized
             # for the ORGANISER image upload (visual editor / guest portraits),
             # which sends camera originals untouched — a 26.9 MB photo hit the
