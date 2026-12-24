@@ -261,7 +261,7 @@ spec:
                           } else if includes(["t", "n", "s", "unsubscribe"], route) {
                             segment = ":token"
                             masked = true
-                          } else if route == "day" && !includes(["bingo", "missions", "seating", "album", "photos"], name) {
+                          } else if route == "day" && !includes(["bingo", "missions", "seating", "album", "photos"], downcase(segment)) {
                             segment = ":code"
                             masked = true
                           } else if match(segment, r'(?i)^(?:t|n|s|unsubscribe|day)(?:%[0-9a-f]{2}|[^a-z0-9%-])+[a-z0-9]') {
