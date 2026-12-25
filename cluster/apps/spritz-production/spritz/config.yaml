@@ -210,3 +210,8 @@ data:
   MESSAGING_PROVIDER_CONNECT_TIMEOUT_SECONDS: "5"
   MESSAGING_PROVIDER_READ_TIMEOUT_SECONDS: "10"
   MESSAGING_TEMPORAL_RPC_TIMEOUT_SECONDS: "5"
+  # The most guests one bulk invite may reach. REQUIRED at boot by app images
+  # that have the feature, in every process, with no default; a missing or bad
+  # value stops the boot and names the key. Older images ignore it, so it lands
+  # BEFORE the image. Pods read it at start: restart after a change.
+  BULK_INVITE_MAX_GUESTS: "500"

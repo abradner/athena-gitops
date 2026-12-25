@@ -248,3 +248,8 @@ data:
   INVITATION_EMAIL_DAILY_TOTAL: "400"
   # Guests in one send, against a mistaken "select all".
   INVITATION_EMAIL_MAX_SEATS: "500"
+  # The most guests one bulk invite may reach. REQUIRED at boot by app images
+  # that have the feature, in every process, with no default; a missing or bad
+  # value stops the boot and names the key. Older images ignore it, so it lands
+  # BEFORE the image. Pods read it at start: restart after a change.
+  BULK_INVITE_MAX_GUESTS: "500"
