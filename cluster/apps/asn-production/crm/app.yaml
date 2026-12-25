@@ -58,7 +58,7 @@ spec:
           # Deploying crm = bump this tag everywhere in this directory
           # (app.yaml and temporal.yaml) to a sha published by crm's
           # docker.yml and let Argo sync it.
-          image: ghcr.io/abradner/crm:sha-f3696dd2762bfec0cec7a0d1fdc5dc7e4509684e@sha256:a49d8c83603f8280a27e49518672e8c604cb1349d176606c10b6aa312f99d504
+          image: ghcr.io/abradner/crm:sha-6d7c1b95e4928c35c8cf32901e216110ce1a2236@sha256:fbd0dabea7ec5182a8c631a963c3a626efa21e7b65c1b70c6a83ee1dd60fd1dd
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
