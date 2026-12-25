@@ -10,7 +10,10 @@
 # self-managed: upgrade it with the same helm command at the version the
 # primary's cluster/core/argocd/argocd-app.yaml pins.
 #
-# Keep the shared setting in step with argocd-values.yaml.
+# Keep the shared settings in step with argocd-values.yaml.
+global:
+  image:
+    tag: v3.4.19  # security pin over chart 9.7.1; see cluster/core/argocd/argocd-app.yaml
 configs:
   params:
     # No TLS in Argo, as on the primary. Here nothing routes to the server at
