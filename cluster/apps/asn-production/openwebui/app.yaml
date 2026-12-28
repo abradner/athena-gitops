@@ -24,9 +24,9 @@ spec:
     spec:
       containers:
         - name: web
-          # v0.13.x migrates the database forward only and must not run beside an older pod:
+          # v0.14.x migrates the database forward only and must not run beside an older pod:
           # strategy Recreate above. Upgrading means a new image here, never two versions at once.
-          image: ghcr.io/open-webui/open-webui:v0.13.5
+          image: ghcr.io/open-webui/open-webui:v0.14.3
           imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:
