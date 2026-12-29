@@ -400,7 +400,7 @@ spec:
         - name: talosctl-image
           image:
             # Keep in step with the nodes' Talos version.
-            reference: ghcr.io/siderolabs/talosctl:v1.14.4@sha256:b3233234327350f20ed194f3fad83d90a64344c1940f839c7b0c0abef50c8c33
+            reference: ghcr.io/siderolabs/talosctl:v1.15.0@sha256:b11cfd5c80686481e074072dfa07c4588336285be0de42dde7e67f047f857533
             pullPolicy: IfNotPresent
         # On disk, never medium: Memory: as tmpfs the 106 MB binary would be
         # charged as memory (README, "Footprint").
