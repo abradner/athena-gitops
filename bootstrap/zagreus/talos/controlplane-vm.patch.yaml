@@ -30,7 +30,7 @@
 machine:
   install:
     disk: /dev/sda
-    image: factory.talos.dev/metal-installer/ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515@sha256:20edf1e010a086443931174b66adbe858126b02b42016dfe46348d07aaf8801c
+    image: factory.talos.dev/metal-installer/ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515@sha256:fbc6f759f1a6cb8fdfac5c2f9e0254fe431d91b6bd91ac9cc87d7a94be0d5a2e
   sysfs:
     module.page_reporting.parameters.page_reporting_order: "5"
 ---

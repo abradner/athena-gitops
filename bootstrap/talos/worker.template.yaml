@@ -18,7 +18,7 @@ machine:
 
     # Used to provide additional options to the kubelet.
     kubelet:
-        image: ghcr.io/siderolabs/kubelet:v1.36.1 # The `image` field is an optional reference to an alternative kubelet image.
+        image: ghcr.io/siderolabs/kubelet:v1.36.8 # The `image` field is an optional reference to an alternative kubelet image.
         defaultRuntimeSeccompProfileEnabled: true # Enable container runtime default Seccomp profile.
         disableManifestsDirectory: true # The `disableManifestsDirectory` field configures the kubelet to get static pod manifests from the /etc/kubernetes/manifests directory.
 
@@ -208,10 +208,10 @@ machine:
         # 2026-08-23.
         disk: /dev/mmcblk0 # The disk used for installations.
         # Image Factory schematic worker-cm5.schematic.yaml (b7f02f6c…, shared with zagreus) at
-        # v1.14.8: the rpi_5 overlay, a fan GPIO hog, two kernel args, no
+        # v1.14.9: the rpi_5 overlay, a fan GPIO hog, two kernel args, no
         # extensions. docs/runbook-cm5-worker-upgrade.md, not this line, is
         # how a CM5 worker changes version.
-        # Pinned by digest ONLY. v1.14.8 is the tag, kept here because the ref
+        # Pinned by digest ONLY. v1.14.9 is the tag, kept here because the ref
         # cannot carry it: a Talos 1.14.4 node fails `talosctl upgrade --image
         # repo:tag@sha256:…` ("installer image … not found in containerd
         # store"), while the digest-only form works (bootstrap/zagreus,
@@ -220,7 +220,7 @@ machine:
         # (First installs never read this line: the SD card is flashed with
         # the same schematic's metal-arm64.raw.xz, and install is skipped when
         # booted from disk.) The GPU worker patches override this line.
-        image: factory.talos.dev/metal-installer/b7f02f6cadf2c92bf3a7e11a615181c783522b51744f8082f743a4b79d3f5bac@sha256:9fd40be5ee6e4c5fafc4343c2ffd20a9c4d42ca9992a140a3364e5e62639dd9a # Allows for supplying the image used to perform the installation.
+        image: factory.talos.dev/metal-installer/b7f02f6cadf2c92bf3a7e11a615181c783522b51744f8082f743a4b79d3f5bac@sha256:c73f725ddfa6c1352c4c910409f2d1788b78b34ff413134387e9c2df55b466f8 # Allows for supplying the image used to perform the installation.
         wipe: false # Indicates if the installation disk should be wiped at installation time.
         grubUseUKICmdline: true # Indicates if legacy GRUB bootloader should use kernel cmdline from the UKI instead of building it on the host.
         
@@ -480,7 +480,7 @@ cluster:
 
     # # API server specific configuration options.
     # apiServer:
-    #     image: registry.k8s.io/kube-apiserver:v1.36.1 # The container image used in the API server manifest.
+    #     image: registry.k8s.io/kube-apiserver:v1.36.8 # The container image used in the API server manifest.
     #     # Extra arguments to supply to the API server.
     #     extraArgs:
     #         feature-gates: ServerSideApply=true
@@ -542,7 +542,7 @@ cluster:
 
     # # Controller manager server specific configuration options.
     # controllerManager:
-    #     image: registry.k8s.io/kube-controller-manager:v1.36.1 # The container image used in the controller manager manifest.
+    #     image: registry.k8s.io/kube-controller-manager:v1.36.8 # The container image used in the controller manager manifest.
     #     # Extra arguments to supply to the controller manager.
     #     extraArgs:
     #         feature-gates: ServerSideApply=true
@@ -550,7 +550,7 @@ cluster:
     # # Kube-proxy server-specific configuration options
     proxy:
         disabled: true # Disable kube-proxy deployment on cluster bootstrap.
-    #     image: registry.k8s.io/kube-proxy:v1.36.1 # The container image used in the kube-proxy manifest.
+    #     image: registry.k8s.io/kube-proxy:v1.36.8 # The container image used in the kube-proxy manifest.
     #     mode: ipvs # proxy mode of kube-proxy.
     #     # Extra arguments to supply to kube-proxy.
     #     extraArgs:
@@ -558,7 +558,7 @@ cluster:
 
     # # Scheduler server specific configuration options.
     # scheduler:
-    #     image: registry.k8s.io/kube-scheduler:v1.36.1 # The container image used in the scheduler manifest.
+    #     image: registry.k8s.io/kube-scheduler:v1.36.8 # The container image used in the scheduler manifest.
     #     # Extra arguments to supply to the scheduler.
     #     extraArgs:
     #         feature-gates: AllBeta=true

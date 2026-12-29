@@ -34,7 +34,7 @@ machine:
     certSANs:
         - {{ controlplane.ip1 }}
     kubelet:
-        image: ghcr.io/siderolabs/kubelet:v1.36.1
+        image: ghcr.io/siderolabs/kubelet:v1.36.8
         defaultRuntimeSeccompProfileEnabled: true
         disableManifestsDirectory: true
         extraConfig:
@@ -60,15 +60,15 @@ machine:
         # Always upgrade with `-i` set to this ref: a bare `talosctl upgrade`
         # picks the vanilla installer, which has no Raspberry Pi overlay.
         disk: /dev/mmcblk0
-        # Image Factory schematic worker-cm5.schematic.yaml at v1.14.8 (the
+        # Image Factory schematic worker-cm5.schematic.yaml at v1.15.0 (the
         # tag, kept here because the ref below cannot carry it): pinned by
         # digest ONLY. A Talos 1.14.4 node fails `talosctl upgrade --image
         # repo:tag@sha256:…` with "installer image … not found in containerd
         # store" after pulling it; the digest-only form works (measured
-        # 2026-10-19). Flash image: the same schematic's v1.14.8
+        # 2026-10-19). Flash image: the same schematic's v1.15.0
         # metal-arm64.raw.xz (built on demand, so check the schematic,
         # not a file hash).
-        image: factory.talos.dev/metal-installer/b7f02f6cadf2c92bf3a7e11a615181c783522b51744f8082f743a4b79d3f5bac@sha256:9fd40be5ee6e4c5fafc4343c2ffd20a9c4d42ca9992a140a3364e5e62639dd9a
+        image: factory.talos.dev/metal-installer/b7f02f6cadf2c92bf3a7e11a615181c783522b51744f8082f743a4b79d3f5bac@sha256:ed16f3553261ec88efce725a3bf08d87a140d90c9e7251ed79e7bc6a96ac9f6a
         wipe: false
         grubUseUKICmdline: true
     registries: {}
@@ -107,7 +107,7 @@ cluster:
     serviceAccount:
         key: {{ certs.k8sserviceaccount.key }}
     apiServer:
-        image: registry.k8s.io/kube-apiserver:v1.36.1
+        image: registry.k8s.io/kube-apiserver:v1.36.8
         certSANs:
             - {{ controlplane.ip1 }}
         admissionControl:
@@ -136,11 +136,11 @@ cluster:
             rules:
                 - level: Metadata
     controllerManager:
-        image: registry.k8s.io/kube-controller-manager:v1.36.1
+        image: registry.k8s.io/kube-controller-manager:v1.36.8
     proxy:
         disabled: true # Cilium replaces kube-proxy
     scheduler:
-        image: registry.k8s.io/kube-scheduler:v1.36.1
+        image: registry.k8s.io/kube-scheduler:v1.36.8
     discovery:
         enabled: true
         registries:
