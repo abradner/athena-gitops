@@ -53,8 +53,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: growthbook
-          # 5.2.0, pinned to the multi-arch index (amd64 and arm64).
-          image: growthbook/growthbook:5.2.0@sha256:74844e961f4fb65785ddb351bb2417a33a9cbcf0b1aa73774709aee986324afb
+          # 5.2.2, pinned to the multi-arch index (amd64 and arm64).
+          image: growthbook/growthbook:5.2.2@sha256:693d846af0ef9420f1f7ddc1184019554d7246c5fdbca6b0fc3d812b1f3b5238
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
