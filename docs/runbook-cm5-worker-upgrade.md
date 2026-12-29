@@ -24,7 +24,7 @@ What boots them, by Talos version (Image Factory binds the overlay per Talos rel
 | 1.14.5, `worker-cm5.schematic.yaml` (`03fea4ec…`) | v0.2.2 | **Works**, including warm reboots | every athena CM5 worker, in-place upgrade plus three warm reboots each |
 | 1.14.7, `worker-cm5.schematic.yaml` (`b7f02f6c…`, shared with zagreus) | | **Works**, including warm reboots | every athena CM5 worker, in-place upgrade plus three warm reboots each, 2026-12-09 |
 | 1.14.8, same schematic | | **Works**, including warm reboots | every athena CM5 worker, in-place upgrade plus three warm reboots each, 2026-12-12 |
-| 1.14.9, same schematic | | **Works**, including warm reboots. One node with an old SD card stayed unreachable for about 20 minutes on its first boot, then came up by itself | five athena CM5 workers, in-place upgrade, 2026-12-29 |
+| 1.14.9, same schematic | | **Works**, including warm reboots. One node with an old SD card stayed unreachable for about 20 minutes on its first boot, then came up by itself | five athena CM5 workers, in-place upgrade, 2026-12-29; three warm reboots on four of them, one power cycle on the fifth |
 | 1.15.0, same schematic | | **Works**, including warm reboots on athena | one athena and two zagreus CM5s, in-place upgrade, 2026-12-29 |
 
 `03fea4ec…` is the `rpi_5` overlay plus the kernel argument `sdhci.debug_quirks2=4`, with no
