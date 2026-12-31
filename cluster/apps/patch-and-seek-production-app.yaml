@@ -1,0 +1,30 @@
+---
+# Patch & Seek (github.com/abradner/patch-and-seek, private): a puzzle game,
+# served at patchandseek.com. Production only, no staging: passkeys are bound to
+# one address, and the image is played end to end in CI.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: patch-and-seek-production
+  namespace: argocd
+spec:
+  project: workloads
+  source:
+    repoURL: 'https://github.com/abradner/athena-gitops.git'
+    targetRevision: main
+    path: cluster/apps/asn-production/patch-and-seek
+  destination:
+    server: 'https://kubernetes.default.svc'
+    namespace: asn-production
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

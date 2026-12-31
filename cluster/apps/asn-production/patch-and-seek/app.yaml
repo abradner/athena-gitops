@@ -1,0 +1,107 @@
+---
+# Patch & Seek (production): a puzzle game with optional passkey accounts.
+# One process, no background jobs, nothing stored outside Postgres. The image
+# entrypoint runs `rails db:prepare` before the server, so migrations apply on
+# rollout.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: patch-and-seek-web
+  namespace: asn-production
+spec:
+  # One replica, unlike counta. The game is cached in the player's browser and
+  # plays without the server; progress is sent when it is back. A second pod
+  # would spend three more connections on the shared Postgres for little.
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: patch-and-seek-web
+  template:
+    metadata:
+      labels:
+        app: patch-and-seek-web
+    spec:
+      imagePullSecrets:
+        - name: ghcr-pull
+      containers:
+        - name: web
+          # sha-TBD: the first image is not published yet. Pin tag and index
+          # digest here before merging.
+          image: ghcr.io/abradner/patch-and-seek:sha-TBD
+          imagePullPolicy: IfNotPresent
+          env:
+            # Passkeys are bound to this address for good. Changing it locks
+            # every account out. Also the only Host the app answers to.
+            - name: ORIGIN
+              value: "https://patchandseek.com"
+            - name: PORT
+              value: "3000"
+          ports:
+            - name: http
+              containerPort: 3000
+          envFrom:
+            - secretRef:
+                name: patch-and-seek-app
+          # /up is exempt from the Host check, so the probes need no Host header.
+          # The first boot also creates the tables: allow two minutes.
+          startupProbe:
+            httpGet:
+              path: /up
+              port: 3000
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /up
+              port: 3000
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /up
+              port: 3000
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: patch-and-seek-web
+  namespace: asn-production
+spec:
+  selector:
+    app: patch-and-seek-web
+  ports:
+    - name: http
+      port: 80
+      targetPort: 3000
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: patch-and-seek
+  namespace: asn-production
+spec:
+  parentRefs:
+    # The tunnel's own Gateway (cluster/core/networking/gateway-tunnel.yaml) and
+    # no other: this site has no :443 listener or certificate, so no fallback
+    # through the edge proxy. The game plays offline, so an outage of the tunnel
+    # costs little, and leaving them out keeps this app clear of cluster-core.
+    - name: homelab-tunnel
+      namespace: default
+      sectionName: https-tunnel
+  hostnames:
+    - "patchandseek.com"
+  rules:
+    - backendRefs:
+        - name: patch-and-seek-web
+          port: 80
