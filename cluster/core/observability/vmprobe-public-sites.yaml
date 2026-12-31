@@ -35,6 +35,7 @@ spec:
         - https://chuvar.ai/
         - https://spritz.events/
         - https://counta.click/
+        - https://patchandseek.com/
         - https://mcg.rest/
         # kaff.asn.casa is deliberately absent: it is gated to internal
         # clients at the edge for now, so the public URL failing is the
