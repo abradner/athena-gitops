@@ -44,9 +44,9 @@ Not here, on purpose:
 - **kaff.** Its hostname is under `asn.casa`, which the tunnel refuses by
   design, so a copy here would serve nothing. It also runs Solid Queue inside
   Puma, so a second copy would process jobs from this zone.
-- **patch-and-seek.** Its players' browsers hold the whole game and send progress
-  when the server is back, so a failover costs them nothing worth a warm copy
-  and its database connections.
+- **patch-and-seek.** Returning players' browsers hold the whole game and send
+  progress when the server is back. During a failover new visitors and sign-ins
+  get a 404, which isn't worth a warm copy and its database connections.
 - **atmosphere and openwebui.** They're internal and LAN-only, and depend on
   hardware and services at the primary site.
 - **The Temporal servers.** Two servers against one persistence store corrupt
