@@ -30,9 +30,8 @@ spec:
         - name: ghcr-pull
       containers:
         - name: web
-          # sha-TBD: the first image is not published yet. Pin tag and index
-          # digest here before merging.
-          image: ghcr.io/abradner/patch-and-seek:sha-TBD
+          # v0.1.0
+          image: ghcr.io/abradner/patch-and-seek:sha-c1596a951cfb59a20361bd7c8f64c1bd66d9062a@sha256:dd9800ec1b897f6e50897e8356a1752d83ca9a716371a665156ead8a9dfe3842
           imagePullPolicy: IfNotPresent
           env:
             # Passkeys are bound to this address for good. Changing it locks
