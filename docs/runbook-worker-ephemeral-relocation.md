@@ -178,6 +178,18 @@ with no free space on the NVMe, the node would boot without a `/var`.
 4. **Wipe EPHEMERAL and reboot.** This is the step that destroys the data and
    can't be undone. Talos creates the volume again on the NVMe.
 
+   Read these immediately before, and stop if any of them is not as it says
+   or prints nothing:
+
+   ```bash
+   kubectl get node <node-name> -o wide                               # SchedulingDisabled, and <worker-ip>
+   kubectl get pods -A --field-selector spec.nodeName=<node-name>     # DaemonSet and finished Job pods only
+   talosctl -n <worker-ip> get volumeconfigs EPHEMERAL -o yaml | grep nvme   # the patch is live
+   talosctl -n <worker-ip> get discoveredvolumes | grep nvme          # only nvme0n1
+   ```
+
+   Only then:
+
    ```bash
    talosctl -n <worker-ip> reset --system-labels-to-wipe EPHEMERAL --reboot
    ```
@@ -210,10 +222,12 @@ with no free space on the NVMe, the node would boot without a `/var`.
 6. **Reboot it twice more while it is still empty.** The boot in step 4 was
    the first with the NVMe in use; a warm reboot *from* that state is a
    different case, and the one that matters the next time the node restarts.
-   Better to find a node that hangs now than with pods on it.
+   Better to find a node that hangs now than with pods on it. Time each one:
+   a hang that the watchdog reset looks like a slow reboot afterwards.
 
    ```bash
-   talosctl -n <worker-ip> reboot                          # wait for Ready, then repeat once
+   talosctl -n <worker-ip> read /proc/sys/kernel/random/boot_id      # must differ after each reboot
+   talosctl -n <worker-ip> reboot                          # wait for Ready, then once more with --mode=powercycle
    talosctl -n <worker-ip> get volumestatus EPHEMERAL      # still nvme0n1p*
    kubectl get node <node-name>                            # still SchedulingDisabled; cordon again if not
    ```
@@ -231,11 +245,13 @@ with no free space on the NVMe, the node would boot without a `/var`.
 
 - **Before step 4: undo the patch.** Apply the rollback patch below. The
   node's data is untouched.
-- **The node comes back with EPHEMERAL still on the SD.** The wipe failed.
-  Talos treats that as fatal and reboots by itself after about 10 seconds, so
-  it looks like success: only `get volumestatus EPHEMERAL` shows it. The
-  partition was not deleted, so Talos found it again by its label, empty or
-  not. Keep the node cordoned and drained, and repeat step 4.
+- **The node comes back with EPHEMERAL still on the SD.** There are two
+  causes, and step 4's checks tell which. If the patch is not live, it was lost
+  before it reached the disk, and Talos made a new volume in the old place:
+  apply it again. If it is live, the wipe failed. Talos treats that as fatal
+  and reboots by itself after about 10 seconds, so it looks like success, and
+  it found the old partition again by its label, empty or not. Either way,
+  keep the node cordoned and drained, and repeat step 4 with its checks.
 - **EPHEMERAL doesn't come up after step 4.** Run
   `talosctl -n <worker-ip> get volumestatus EPHEMERAL -o yaml`, which shows
   why. The usual causes are no free space on the NVMe (step 3 was skipped)
@@ -261,7 +277,8 @@ with no free space on the NVMe, the node would boot without a `/var`.
   anywhere, Talos should now create it on the SD, in the space the old
   partition left. If there is one on the NVMe, even one that never mounted,
   the patch alone does nothing: Talos finds it by its label and keeps it.
-  Repeat step 4 as well, which deletes it. The patch leaves the image GC settings in place;
+  Repeat step 4's reset as well, which deletes it. Check first that the node
+  is cordoned and empty; the two NVMe checks don't apply here. The patch leaves the image GC settings in place;
   they do no harm on the SD. The patch was checked offline against a generated
   config; the rollback itself is *not yet exercised*.
 - **The node doesn't answer at all.** Give it 15 minutes, then cut its power
