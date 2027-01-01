@@ -64,7 +64,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ingest
-          image: ghcr.io/simplytics/spoor-ingest:sha-1a26871775cc6f66344a9327607a730e87784ff4
+          image: ghcr.io/simplytics/spoor-ingest:sha-a7ec35dfc0bb7917af8f58e978d231381c8a05bf
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
