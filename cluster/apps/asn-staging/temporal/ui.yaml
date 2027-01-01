@@ -19,6 +19,22 @@ spec:
       labels:
         app: temporal-ui
     spec:
+      # May run on the non-prod worker, and prefers it; any other worker will do when
+      # it is full or down (bootstrap/README.md, "Non-prod worker").
+      tolerations:
+        - key: athena.asn.casa/tier
+          operator: Equal
+          value: non-prod
+          effect: NoSchedule
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: athena.asn.casa/tier
+                    operator: In
+                    values: [non-prod]
       # Kubernetes injects legacy service-discovery variables for every
       # Service in the namespace: a Service named `temporal-ui` produces
       # TEMPORAL_UI_PORT=tcp://10.96.x.x:8080. Temporal UI has its OWN
