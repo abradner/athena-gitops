@@ -41,6 +41,32 @@ spec:
       labels:
         app: spoor-ingest
     spec:
+      # May run on the non-prod worker, and prefers it; any other worker will do when
+      # it is full or down (bootstrap/README.md, "Non-prod worker").
+      tolerations:
+        - key: athena.asn.casa/tier
+          operator: Equal
+          value: non-prod
+          effect: NoSchedule
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: athena.asn.casa/tier
+                    operator: In
+                    values: [non-prod]
+        # Never both pods on the non-prod worker: its label is the topology key, and a
+        # worker without that label isn't bound by this rule.
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: athena.asn.casa/tier
+              labelSelector:
+                matchLabels:
+                  app: spoor-ingest
+              matchLabelKeys:
+                - pod-template-hash
       # Soft: a pod beside its twin beats a pod left Pending while a node is down.
       topologySpreadConstraints:
         - maxSkew: 1
