@@ -6,10 +6,13 @@
 # store (address, user, password, CA) comes from 1Password (external-secrets.yaml,
 # `growthbook`).
 #
-# No route: reached by `kubectl port-forward` only (the front end on 3000 and the API on
-# 3100, which is why APP_ORIGIN and API_HOST name localhost). Moving it onto the
-# athena-internal Gateway is a follow-up: both origins change together then, because
-# GrowthBook's auth cookies need APP_ORIGIN and API_HOST to share a root domain.
+# One route (below), internal only: the SDK endpoint, on the athena-internal Gateway
+# (section https-athena, the wildcard certificate), never the public or tunnel Gateway:
+#   growthbook-api-staging.athena.asn.casa/api/features/...  what the Spoor portal's
+#                                                            switches page reads
+# Nothing else is routed: the UI (3000) and the app's API (3100) are reached by
+# `kubectl port-forward` only, which is why APP_ORIGIN and API_HOST name localhost. The
+# portal reaches the API name through hostAliases (portal.yaml).
 #
 # First boot: restart the Deployment once after GrowthBook's first start
 # (`kubectl -n spoor-staging rollout restart deployment/growthbook`). On FerretDB its
@@ -71,6 +74,12 @@ spec:
             # No usage telemetry (hashed ids, IP address, user agent) to GrowthBook.
             - name: DISABLE_TELEMETRY
               value: "true"
+            # GrowthBook's own OAuth authorisation server (for its MCP clients) is unused.
+            - name: OAUTH_AS_ENABLED
+              value: "false"
+            # Warnings and errors only.
+            - name: LOG_LEVEL
+              value: "warn"
             # No SMTP: invites and password resets are done by an admin in the UI.
             - name: EMAIL_ENABLED
               value: "false"
@@ -181,3 +190,28 @@ spec:
     - name: api
       port: 3100
       targetPort: api
+---
+# The SDK endpoint only (GET /api/features/<client key>), for the Spoor portal. The one
+# rule is an allow-list: any other path on this name matches no rule and gets the
+# Gateway's 404. Internal Gateway only.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: growthbook-sdk
+  namespace: spoor-staging
+spec:
+  parentRefs:
+    - name: athena-internal
+      namespace: default
+      sectionName: https-athena
+  hostnames:
+    - "growthbook-api-staging.athena.asn.casa"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/features
+          method: GET
+      backendRefs:
+        - name: growthbook
+          port: 3100

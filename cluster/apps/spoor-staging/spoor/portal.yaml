@@ -54,6 +54,16 @@ spec:
           labelSelector:
             matchLabels:
               app: spoor-portal
+      # GrowthBook's SDK endpoint has no DNS record of its own: the portal is its
+      # only reader, so the name is pinned here to the athena-internal Gateway's
+      # address (cluster/core/networking/gateway-internal.yaml), and the portal
+      # reaches it over https with the Gateway's certificate. Hosts are to read
+      # flags through the portal, not from GrowthBook. Changes if that Gateway's
+      # address does.
+      hostAliases:
+        - ip: "10.10.80.242"
+          hostnames:
+            - "growthbook-api-staging.athena.asn.casa"
       imagePullSecrets:
         - name: ghcr-pull
       securityContext:
