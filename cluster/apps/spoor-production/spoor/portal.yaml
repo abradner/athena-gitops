@@ -64,7 +64,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: portal
-          image: ghcr.io/simplytics/spoor-portal:sha-d0a0fb6e7750a2912dcd5b109ee95444e5b6bf52
+          image: ghcr.io/simplytics/spoor-portal:sha-2771f09d24c2c0931caed0cdf6b551915820aa44
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
