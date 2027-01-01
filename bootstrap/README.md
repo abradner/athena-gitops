@@ -193,6 +193,10 @@ to get right:
   ```
 - **Same address range.** The observability rule above applies to these nodes
   too.
+- **Some apps run only here.** Deployments with large images (Open WebUI,
+  GrowthBook staging) require the label, so they stay Pending while no labelled
+  worker is schedulable. Take these nodes down one at a time, and check the label
+  after a rebuild.
 - **After joining, confirm the NVMe placement:**
   - `talosctl -n <ip> get volumestatus EPHEMERAL` shows `nvme0n1`;
   - the node's `ephemeral-storage` is roughly 119 GiB, less filesystem overhead;
