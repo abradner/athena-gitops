@@ -196,8 +196,8 @@ with no free space on the NVMe, the node would boot without a `/var`.
    ```
 
    `wipe vg` takes a name, not a drive, and asks no questions: check the
-   group's UUID as well as its name. *Read from the Talos v1.14.9 source, not
-   yet exercised here.*
+   group's UUID as well as its name. Done once, on the first run: it took
+   the volume and the group, and left the partitions for the next step.
 
 4. **Wipe EPHEMERAL and reboot.** This is the step that destroys the data and
    can't be undone. Talos creates the volume again on the NVMe.
@@ -219,8 +219,8 @@ with no free space on the NVMe, the node would boot without a `/var`.
    talosctl -n <worker-ip> reset --system-labels-to-wipe EPHEMERAL --reboot
    ```
 
-   What it does, read from the Talos v1.14.9 source and **not yet observed for
-   a move between disks**: the reset wipes the partition *and deletes it* from
+   What it does, read from the Talos v1.14.9 source and seen on the first run:
+   the reset wipes the partition *and deletes it* from
    the SD's partition table (`VolumeWipeTarget.Wipe`). On the next boot Talos
    looks for EPHEMERAL by partition label only, on any disk
    (`labelVolumeMatch`). Finding none, it creates one on a disk the selector
@@ -317,13 +317,13 @@ with no free space on the NVMe, the node would boot without a `/var`.
 
 ## Record of runs
 
-The first run is the pilot, and it's also where the unverified parts of this
-runbook get tested: `wipe disk --drop-partition` on the stale partitions, `wipe vg`, the
-move between disks in step 4, and warm reboots with the small NVMe in use.
+The first run tested `wipe vg`, `wipe disk --drop-partition` and the move between
+disks. **Still untested:** warm reboots with the small (Optane) NVMe in use, because
+the first worker has a larger drive, and both ways back in "If it goes wrong".
 Write down what you actually observe below, and correct the steps above
 wherever reality differed. Name the node in the private infrastructure repo,
 not here.
 
 | Date | Worker (1st, 2nd, …) | Result | Notes |
 | --- | --- | --- | --- |
-| | | | |
+| 2027-01-02 | 1st | Moved, and passed both test reboots. Not yet back in service when this was written | A 256 GB NVMe that held another system on LVM. `wipe vg`, then three partitions: under a minute. Step 4's reset took 2 minutes until the API answered, 70 seconds of it in Talos's `cleanup` phase; the node was Ready about a minute later. Test reboots took 65 and 95 seconds, and each time the filesystem came up with a clean mount. The cordon held through all three boots. No step needed changing |
