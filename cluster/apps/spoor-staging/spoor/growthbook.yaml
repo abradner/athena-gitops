@@ -48,6 +48,18 @@ spec:
       labels:
         app: growthbook
     spec:
+      # Only the workers with the 128 GB NVMe: this image is about 2 GB unpacked, and an
+      # upgrade holds two versions. Required, not preferred: with every labelled worker
+      # down it waits as Pending, where a fallback could fill a small disk and get other
+      # apps' pods evicted.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: athena.asn.casa/scratch
+                    operator: In
+                    values: [nvme]
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000

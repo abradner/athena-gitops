@@ -22,6 +22,18 @@ spec:
       labels:
         app: openwebui
     spec:
+      # Only the workers with the 128 GB NVMe. This image is about 4 GB unpacked, and an upgrade
+      # holds two versions; the other workers' disks are too small to also take it. Required, not
+      # preferred: with every labelled worker down this waits as Pending, where a fallback could
+      # fill a small disk and get other apps' pods evicted.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: athena.asn.casa/scratch
+                    operator: In
+                    values: [nvme]
       containers:
         - name: web
           # v0.14.x migrates the database forward only and must not run beside an older pod:
