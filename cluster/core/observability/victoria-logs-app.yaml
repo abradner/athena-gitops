@@ -288,11 +288,6 @@ spec:
             - key: spritz.dev/gpu
               operator: Exists
               effect: NoSchedule
-            # And on the non-prod worker (bootstrap/README.md), for the same reason.
-            - key: athena.asn.casa/tier
-              operator: Equal
-              value: non-prod
-              effect: NoSchedule
           resources:
             requests:
               cpu: 50m
