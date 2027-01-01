@@ -1,10 +1,10 @@
 ---
-# Spoor (staging): Simplytics' analytics product. Slice 1 is the portal plus an
-# OpenTelemetry collector writing events to ClickHouse. ClickHouse runs OUTSIDE
+# Spoor (staging): Simplytics' analytics product. The portal, and ingest, which
+# takes products' events and writes them to ClickHouse. ClickHouse runs OUTSIDE
 # this cluster on the hypervisor tier (Placement Doctrine rule 1); this app
 # holds only the stateless parts. The portal's PostgreSQL is the shared external
 # server, like every other app's. The Spoor repo (Simplytics/spoor) owns the
-# image tag, the collector config and the migration Job; this repo owns the
+# image tag and the migration Job; this repo owns the
 # shape.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
