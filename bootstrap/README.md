@@ -214,6 +214,32 @@ to get right:
   worker, 2026-10-17; see docs/runbook-gpu-node-onboarding.md. The scratch
   workers no longer carry a taint, so this now concerns the GPU workers.
 
+**Non-prod worker.** A worker can be kept for non-production workloads with a
+taint and a label of the same name, `athena.asn.casa/tier=non-prod`. The taint
+(`NoSchedule`) keeps off every pod that doesn't tolerate it. A staging Deployment
+that tolerates the taint and prefers the label goes there when its pods next start,
+and runs on any other worker when this one is full or down. Things to get right:
+
+- **Both are set by hand**, because Talos applies `nodeTaints` only at
+  registration (above), and neither is in this repo's machine config. They stay
+  on the `Node` object through reboots. For a rebuild that deletes that object,
+  put `nodeTaints` and `nodeLabels` in that node's config before its first apply,
+  so it never registers without them. Don't add `nodeTaints` to a node that is
+  already registered: the refusal stops its labels too. By hand:
+
+  ```bash
+  kubectl taint node <name> athena.asn.casa/tier=non-prod:NoSchedule
+  kubectl label node <name> athena.asn.casa/tier=non-prod
+  ```
+- **The taint does not move pods that already run there**, and nothing moves
+  staging onto the node until its pods restart.
+- **A new staging Deployment needs the toleration and the preference**: copy them
+  from a neighbour. Left out today: the staging transcoder (needs a GPU worker),
+  GrowthBook (wants a scratch worker), and the staging Jobs and CronJobs.
+- **A new DaemonSet that must cover every node needs the toleration too.** Without
+  it, a pod already there fires `KubeDaemonSetMisScheduled`, and a fresh node gets
+  none.
+
 **GPU workers.** These are the nodes listed in `GPU_WORKER_IP` (as `<ip>:<gen>`):
 amd64 boxes with an Intel iGPU for the spritz video transcoder, on a Secure Boot
 Image Factory image (`worker-gpu.schematic.yaml`), with `worker-gpu.patch.yaml`
