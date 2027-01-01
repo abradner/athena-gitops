@@ -8,8 +8,9 @@
 #
 # One route (below), internal only: the SDK endpoint, on the athena-internal Gateway
 # (section https-athena, the wildcard certificate), never the public or tunnel Gateway:
-#   growthbook-api-staging.athena.asn.casa/api/features/...  what the Spoor portal's
-#                                                            switches page reads
+#   growthbook-api-staging.athena.asn.casa/api/features/<client key>  what the Spoor
+#                                                                     portal's switches
+#                                                                     page reads
 # Nothing else is routed: the UI (3000) and the app's API (3100) are reached by
 # `kubectl port-forward` only, which is why APP_ORIGIN and API_HOST name localhost. The
 # portal reaches the API name through hostAliases (portal.yaml).
@@ -191,9 +192,17 @@ spec:
       port: 3100
       targetPort: api
 ---
-# The SDK endpoint only (GET /api/features/<client key>), for the Spoor portal. The one
-# rule is an allow-list: any other path on this name matches no rule and gets the
-# Gateway's 404. Internal Gateway only.
+# The SDK endpoint only: GET /api/features/<client key>, for the Spoor portal. The one
+# rule is an allow-list on the whole path: GrowthBook's client keys are "sdk-" plus
+# base64 with =/+ removed (SdkConnectionModel, generateSigningKey). No length bound here:
+# Envoy refuses a pattern whose compiled size is over 100, and a counted repeat expands.
+# The bound (up to 128 characters) is the Spoor SDK's own, on our side. Any other path
+# or method on this name matches no rule and gets the Gateway's 404. Internal Gateway
+# only.
+#
+# Any pod in the cluster that holds a client key can read that connection's payload:
+# flag names, their values and pseudonym lists. Accepted for staging; production decides
+# it again.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -209,8 +218,8 @@ spec:
   rules:
     - matches:
         - path:
-            type: PathPrefix
-            value: /api/features
+            type: RegularExpression
+            value: "^/api/features/sdk-[A-Za-z0-9]+$"
           method: GET
       backendRefs:
         - name: growthbook
