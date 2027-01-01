@@ -253,3 +253,9 @@ data:
   # value stops the boot and names the key. Older images ignore it, so it lands
   # BEFORE the image. Pods read it at start: restart after a change.
   BULK_INVITE_MAX_GUESTS: "500"
+  # How far a guest's Moments album pages to reach a photo opened from My stuff
+  # (spritz config/initializers/shared_album_open_walk.rb, PR #1721). Required at
+  # boot from the image that adds them; older images ignore them. Each page is one
+  # read of the guest's 300-per-5-minutes album allowance; 0 pages turns it off.
+  SHARED_ALBUM_OPEN_WALK_MAX_PAGES: "6"
+  SHARED_ALBUM_OPEN_WALK_DEADLINE_SECONDS: "15"
