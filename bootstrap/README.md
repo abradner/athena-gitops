@@ -230,14 +230,35 @@ and runs on any other worker when this one is full or down. Things to get right:
   kubectl taint node <name> athena.asn.casa/tier=non-prod:NoSchedule
   kubectl label node <name> athena.asn.casa/tier=non-prod
   ```
-- **A rebuild that deletes the `Node` object loses both**, and the node could then
-  take production pods. Before its first apply, put the taint in that node's
-  config as `machine.kubelet.extraConfig.registerWithTaints`, and the label in
-  `machine.nodeLabels`. Don't use `nodeTaints` (above). Check both on the node
-  once it appears.
+- **A rebuild that deletes the `Node` object loses both, and no script puts them
+  back.** `apply-worker.sh`, and `apply_one` in docs/runbook-cm5-worker-upgrade.md,
+  bring the node up open to production pods. For that one node, save this as
+  `bootstrap/talos/non-prod.patch.yaml`:
+
+  ```yaml
+  machine:
+      nodeLabels:
+          athena.asn.casa/tier: non-prod
+      kubelet:
+          extraConfig:
+              registerWithTaints:
+                  - key: athena.asn.casa/tier
+                    value: non-prod
+                    effect: NoSchedule
+  ```
+
+  Then apply its config with `apply_one`, not `apply-worker.sh`, after adding
+  `--patch @non-prod.patch.yaml` to its `talosctl machineconfig patch` line. Don't
+  use `nodeTaints` (above). Check both on the node as soon as it appears. The
+  patch was merged into the worker template and validated offline, not yet used in
+  a rebuild.
 - **Not on a worker that holds a local volume** whose pod doesn't tolerate the
   taint: the volume ties the pod to that worker, so once the pod is replaced it
-  stays Pending. `kubectl get pv` shows which workers hold one.
+  stays Pending. This shows which workers hold one:
+
+  ```bash
+  kubectl get pv -o custom-columns=CLAIM:.spec.claimRef.name,NODE:'.spec.nodeAffinity.required.nodeSelectorTerms[0].matchExpressions[0].values'
+  ```
 - **The taint does not move pods that already run there**, and nothing moves
   staging onto the node until its pods restart.
 - **A new staging Deployment needs the toleration and the preference**: copy them
