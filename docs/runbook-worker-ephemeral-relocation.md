@@ -143,7 +143,9 @@ with no free space on the NVMe, the node would boot without a `/var`.
    kubectl get pods -A -o wide | grep <node-name>    # DaemonSet and finished Job pods only
    ```
 
-   A `Recreate` Deployment has a gap whatever you do.
+   A `Recreate` Deployment has a gap whatever you do. **If the drain fails or
+   times out, stop here:** lift the temporary cordons, keep this node cordoned,
+   and find the pod that blocked it. Don't go on with pods still on the node.
 
 2. **Patch the config.** Dry-run first and read the diff. It must add the two
    GC lines and the `VolumeConfig`, and change nothing else. The filter keeps
@@ -197,8 +199,11 @@ with no free space on the NVMe, the node would boot without a `/var`.
 
    - The node's ephemeral-storage matches the NVMe (about 13 GiB on an
      Optane), not the SD (about 28 GiB).
-   - The node is `Ready`, still cordoned, and Cilium and the log shipper are
-     running on it. They pull their images again first.
+   - The node is `Ready`, and Cilium and the log shipper are running on it.
+     They pull their images again first.
+   - It is still cordoned. Run `kubectl cordon <node-name>` as soon as it
+     answers, here and after each reboot below: a node can come back
+     schedulable. If pods landed on it, drain it again.
    - `talosctl -n <worker-ip> get resolverspecs --namespace network-config`:
      the `configuration` row has no search domains (AGENTS.md Gotcha #7).
 
@@ -252,9 +257,11 @@ with no free space on the NVMe, the node would boot without a `/var`.
   talosctl -n <worker-ip> patch mc --patch @ephemeral-rollback.patch.yaml
   ```
 
-  If EPHEMERAL was still waiting for a disk, Talos should now create it on
-  the SD, in the space the old partition left. If it is already on the NVMe,
-  repeat step 4 as well. The patch leaves the image GC settings in place;
+  Look at `get discoveredvolumes` first. If there is no EPHEMERAL partition
+  anywhere, Talos should now create it on the SD, in the space the old
+  partition left. If there is one on the NVMe, even one that never mounted,
+  the patch alone does nothing: Talos finds it by its label and keeps it.
+  Repeat step 4 as well, which deletes it. The patch leaves the image GC settings in place;
   they do no harm on the SD. The patch was checked offline against a generated
   config; the rollback itself is *not yet exercised*.
 - **The node doesn't answer at all.** Give it 15 minutes, then cut its power
