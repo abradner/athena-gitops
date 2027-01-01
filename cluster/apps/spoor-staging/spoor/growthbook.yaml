@@ -49,9 +49,9 @@ spec:
         app: growthbook
     spec:
       # Only the workers with the 128 GB NVMe: this image is about 2 GB unpacked, and an
-      # upgrade holds two versions. Required, not preferred: with every labelled worker
-      # down it waits as Pending, where a fallback could fill a small disk and get other
-      # apps' pods evicted.
+      # upgrade holds two versions, a lot for a worker whose /var is the 14 GB Optane.
+      # Required, not preferred: with every labelled worker down it waits as Pending, where
+      # a fallback could fill a small disk and get other apps' pods evicted.
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
