@@ -19,7 +19,7 @@ spec:
         - name: ghcr-pull
       containers:
         - name: worker
-          image: ghcr.io/abradner/spritz:v202612240021-hotfix-log-privacy-637d85e@sha256:f69e31d6b75754dfcc09367c00158196fdf425abe2a1ca9529ce07f872ae5cc5
+          image: ghcr.io/abradner/spritz:v202612251645@sha256:5c7e8e793237c4f9df56f0483993ceb20f1a99eaee9567db42bcbb6750e687af
           imagePullPolicy: IfNotPresent
           args: ["bundle", "exec", "rake", "temporal:run_worker"]
           ports:
