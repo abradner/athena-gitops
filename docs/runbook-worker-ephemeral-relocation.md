@@ -112,7 +112,11 @@ partitions (about 9.0 + 5.4 GB) from the old `machine.disks` layout. Record
 their device names from the `discoveredvolumes` output, and confirm they are
 exactly those two: xfs, no label, the expected sizes, and nothing else on the
 NVMe. The wipe below uses the names you recorded; don't assume numbering.
-If the NVMe holds anything else, stop.
+Record the drive's serial as well (`get disks`), and read it again right
+before each wipe: a board or carrier swap can bring a different drive.
+If the NVMe holds anything else, stop. Find out what it is, and get its
+owner's word that it can go. Then see "A drive that held another system"
+in step 3.
 Check that none of it is mounted or used as swap either. The first command
 must show `/var` on `mmcblk0` and nothing on `nvme`; no output at all means
 the read failed:
@@ -125,7 +129,7 @@ talosctl -n <worker-ip> read /proc/swaps                # header line only
 ## Procedure
 
 The order matters. Until step 4 nothing has moved and the node's own data
-is intact (step 3 destroys only the stale partitions). Clearing the NVMe comes before the wipe because Talos has no fallback:
+is intact (step 3 destroys only what is on the NVMe). Clearing the NVMe comes before the wipe because Talos has no fallback:
 with no free space on the NVMe, the node would boot without a `/var`.
 
 1. **Drain.** Each pulled image is unpacked onto the receiving node's disk,
@@ -168,12 +172,31 @@ with no free space on the NVMe, the node would boot without a `/var`.
    ```bash
    # the partition names you recorded and verified in pre-flight
    # (on the original workers: typically nvme0n1p1 and nvme0n1p2)
-   talosctl -n <worker-ip> wipe disk <stale-partition-1> <stale-partition-2> --drop-partition
+   # one at a time, the last one first
+   talosctl -n <worker-ip> wipe disk <stale-partition> --drop-partition
    talosctl -n <worker-ip> get discoveredvolumes | grep nvme   # only nvme0n1 left
    ```
 
-   Talos refuses a device that one of its volumes uses or that is mounted. If
-   it fails after the first partition, run it again for the one that is left.
+   Talos refuses a device that one of its volumes uses or that is mounted.
+   The wipe also discards the partition's blocks, so nothing on it can be
+   recovered.
+
+   **A drive that held another system.** If the drive carries an LVM volume
+   group, Talos activates it at boot, and then refuses to wipe the disk or
+   that partition (`blockdevice ... is in use by ...`). Remove the group
+   first, then the partitions as above. Don't look for a way around the
+   refusal.
+
+   ```bash
+   talosctl -n <worker-ip> get lvmvolumegroupstatus
+   talosctl -n <worker-ip> get lvmphysicalvolumestatus            # every one must be on this NVMe
+   talosctl -n <worker-ip> wipe vg <group>                        # destroys every volume in the group
+   talosctl -n <worker-ip> get discoveredvolumes | grep ' dm-'    # nothing left
+   ```
+
+   `wipe vg` takes a name, not a drive, and asks no questions: check the
+   group's UUID as well as its name. *Read from the Talos v1.14.9 source, not
+   yet exercised here.*
 
 4. **Wipe EPHEMERAL and reboot.** This is the step that destroys the data and
    can't be undone. Talos creates the volume again on the NVMe.
