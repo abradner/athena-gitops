@@ -208,11 +208,44 @@ to get right:
     ignores them, so on 1.13 it can't fail. On 1.14, check it **before any
     runner is scheduled there**: a DHCP-supplied search domain blackholes
     external API calls (AGENTS.md Gotcha #7).
-- **Talos applies `nodeTaints` only at registration.** A taint added to the
-  config later is refused (NodeRestriction: `not allowed to modify taints`),
-  and the refusal also stops it applying labels. Found on the first GPU
-  worker, 2026-10-17; see docs/runbook-gpu-node-onboarding.md. The scratch
-  workers no longer carry a taint, so this now concerns the GPU workers.
+- **Talos's `nodeTaints` can't put a taint on a node.** Talos applies them to a
+  node that has already registered, even on its first boot, and the API server
+  refuses that (NodeRestriction: `not allowed to modify taints`). The refusal
+  also stops Talos applying the labels. Found on the first GPU worker,
+  2026-10-17; the GPU workers are tainted by hand for this reason
+  (docs/runbook-gpu-node-onboarding.md, section 6). What does work is the
+  kubelet's own `registerWithTaints`, which acts only when the `Node` object is
+  created (`bootstrap/zagreus/talos/worker-arm-builder.patch.yaml`).
+
+**Non-prod worker.** A worker can be kept for non-production workloads with a
+taint and a label of the same name, `athena.asn.casa/tier=non-prod`. The taint
+(`NoSchedule`) keeps off every pod that doesn't tolerate it. A staging Deployment
+that tolerates the taint and prefers the label goes there when its pods next start,
+and runs on any other worker when this one is full or down. Things to get right:
+
+- **Set both by hand on a worker that has already registered.** They stay on the
+  `Node` object through reboots, and neither is in this repo's machine config:
+
+  ```bash
+  kubectl taint node <name> athena.asn.casa/tier=non-prod:NoSchedule
+  kubectl label node <name> athena.asn.casa/tier=non-prod
+  ```
+- **A rebuild that deletes the `Node` object loses both**, and the node could then
+  take production pods. Before its first apply, put the taint in that node's
+  config as `machine.kubelet.extraConfig.registerWithTaints`, and the label in
+  `machine.nodeLabels`. Don't use `nodeTaints` (above). Check both on the node
+  once it appears.
+- **Not on a worker that holds a local volume** whose pod doesn't tolerate the
+  taint: the volume ties the pod to that worker, so once the pod is replaced it
+  stays Pending. `kubectl get pv` shows which workers hold one.
+- **The taint does not move pods that already run there**, and nothing moves
+  staging onto the node until its pods restart.
+- **A new staging Deployment needs the toleration and the preference**: copy them
+  from a neighbour. Left out today: the staging transcoder (needs a GPU worker),
+  GrowthBook (wants a scratch worker), and the staging Jobs and CronJobs.
+- **A new DaemonSet that must cover every node needs the toleration too.** Without
+  it, a pod already there fires `KubeDaemonSetMisScheduled`, and a fresh node gets
+  none.
 
 **GPU workers.** These are the nodes listed in `GPU_WORKER_IP` (as `<ip>:<gen>`):
 amd64 boxes with an Intel iGPU for the spritz video transcoder, on a Secure Boot
