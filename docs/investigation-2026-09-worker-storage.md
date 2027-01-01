@@ -81,6 +81,10 @@ We compared the rendered template with `talosctl get machineconfig` structurally
   state.
 - **Why the whole volume fits on 14 GB.** Images actually in use are about 2–3 GiB compressed per
   worker, and the 75/55 image-GC thresholds keep the cache well below the ceiling.
+  *Corrected 2027-01:* compressed size was the wrong measure. containerd keeps images unpacked,
+  2.6 to 4.2 times larger on the ones measured, and GC can't remove an image in use. It still fits,
+  provided the multi-GB images are kept on the workers with the larger NVMe. The numbers are in the
+  relocation runbook, "Will it fit?".
 - **Why not boot from NVMe.** It's an untested boot path on CM5 Lite (EEPROM order plus overlay
   support), and it gains almost nothing once `/var` is off the SD.
 - **No fallback, on purpose.** A worker whose NVMe is dead waits for a matching disk rather than

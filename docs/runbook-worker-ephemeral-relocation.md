@@ -33,8 +33,58 @@ How the workers ended up on the SD card is in AGENTS.md Gotchas #4.
   kubectl get pv -o custom-columns='PV:.metadata.name,NAMESPACE:.spec.claimRef.namespace,CLAIM:.spec.claimRef.name,NODE:.spec.nodeAffinity.required.nodeSelectorTerms[0].matchExpressions[0].values[0]' | grep <node-name>
   ```
 
-- A hydrated `worker.yaml` rendered from the current template (see
-  `bootstrap/README.md`). Check that it has the EPHEMERAL `VolumeConfig`.
+  hostPath data goes too, and that list doesn't show it: the log shipper's
+  disk buffer and any pod logs it has not sent yet are lost.
+
+- **Room on the NVMe, for images as well as pods.** See "Will it fit?" below.
+- **Someone who can reach the node.** The procedure reboots it several times.
+  A node that doesn't come back needs its power cut, and possibly a new SD
+  card, by hand.
+- **The patch, not a rendered `worker.yaml`.** An earlier version of this
+  runbook applied the whole rendered template. That needs the cluster secrets
+  and carries every other difference between the template and the node. Save
+  this as `ephemeral-nvme.patch.yaml` instead. It holds no secrets, and both
+  parts are copied from `worker.template.yaml`, which stays the source:
+
+  ```yaml
+  machine:
+      kubelet:
+          extraConfig:
+              imageGCHighThresholdPercent: 75
+              imageGCLowThresholdPercent: 55
+  ---
+  apiVersion: v1alpha1
+  kind: VolumeConfig
+  name: EPHEMERAL
+  provisioning:
+      diskSelector:
+          match: disk.transport == "nvme"
+      minSize: 10GiB
+      grow: true
+  ```
+
+  The kubelet part belongs to the move: image GC at the kubelet's default
+  (85 %) starts at the same point as the `imagefs.available<15%` eviction
+  threshold, so on a small disk pods are evicted instead of images.
+
+## Will it fit?
+
+containerd keeps images **unpacked**, and Talos discards the compressed
+layers, so the registry's size is the wrong number. Measured arm64 images
+unpack to 2.6 to 4.2 times their compressed size. On a 14.4 GB NVMe:
+
+| used | what happens |
+| --- | --- |
+| 10.7 GB (75 %) | image GC starts deleting unused images |
+| 12.2 GB (85 %) | the kubelet starts evicting pods |
+
+GC can't delete an image that is in use, and `/var` also held 1.5 to 2.4 GB
+besides images on the workers measured. So the images in use on one node,
+including both versions of anything being upgraded, should stay under about
+8.3 GB unpacked, and must stay under about 9.8 GB. Count what a neighbour's
+drain adds, too. An image of several GB unpacked belongs on the workers with the larger
+NVMe (`athena.asn.casa/scratch=nvme`): give it a node affinity for that label
+before moving the small workers, not after.
 
 ## Pre-flight (read-only)
 
@@ -44,6 +94,17 @@ talosctl -n <worker-ip> get discoveredvolumes | grep nvme
 talosctl -n <worker-ip> read /proc/diskstats | awk '$3=="mmcblk0"{print "sectors written:", $10}'
 ```
 
+Also check what the node needs to rejoin. The wipe deletes the kubelet's
+certificates, so it bootstraps again with the join token in its config, and
+its new serving certificate needs the approver:
+
+```bash
+kubectl -n kube-system get pods | grep kubelet-csr-approver   # Running
+```
+
+The join token must still be valid. If it was rotated since this node last
+joined, fix the node's config first.
+
 Record the sector count and the time. Take it again after 15 minutes. That
 gives the SD's write rate *before* the move, the baseline the final check
 compares against. The original workers' Optanes still carry two stale xfs
@@ -52,25 +113,52 @@ their device names from the `discoveredvolumes` output, and confirm they are
 exactly those two: xfs, no label, the expected sizes, and nothing else on the
 NVMe. The wipe below uses the names you recorded; don't assume numbering.
 If the NVMe holds anything else, stop.
+Check that none of it is mounted or used as swap either. The first command
+must show `/var` on `mmcblk0` and nothing on `nvme`; no output at all means
+the read failed:
+
+```bash
+talosctl -n <worker-ip> read /proc/mounts | grep -E 'mmcblk|nvme'
+talosctl -n <worker-ip> read /proc/swaps                # header line only
+```
 
 ## Procedure
 
-1. **Drain.**
+The order matters. Until step 4 nothing has moved and the node's own data
+is intact (step 3 destroys only the stale partitions). Clearing the NVMe comes before the wipe because Talos has no fallback:
+with no free space on the NVMe, the node would boot without a `/var`.
+
+1. **Drain.** Each pulled image is unpacked onto the receiving node's disk,
+   and a worker still on SD can stall for minutes on a large one. If the
+   workers already on NVMe have room for the drained pods, cordon the other
+   SD workers for the length of the drain, so nothing lands on them, and
+   uncordon them straight after. Move single-replica Deployments first: a
+   drain stops their only pod before the new one is up.
 
    ```bash
    kubectl cordon <node-name>
-   kubectl drain <node-name> --ignore-daemonsets --delete-emptydir-data
+   kubectl -n <ns> rollout restart deploy/<name>     # each 1-replica RollingUpdate Deployment here
+   kubectl -n <ns> rollout status deploy/<name> --timeout=20m
+   kubectl drain <node-name> --ignore-daemonsets --delete-emptydir-data --timeout=20m
+   kubectl get pods -A -o wide | grep <node-name>    # DaemonSet and finished Job pods only
    ```
 
-2. **Apply the config with the `VolumeConfig`.** EPHEMERAL stays where it
-   is for now. The node may reboot to apply other differences between the
-   template and the live config (image-GC tuning, for one). It's drained, so
-   that's harmless.
+   A `Recreate` Deployment has a gap whatever you do.
+
+2. **Patch the config.** Dry-run first and read the diff. It must add the two
+   GC lines and the `VolumeConfig`, and change nothing else. The filter keeps
+   the unchanged lines around a change, which can hold secrets, off the
+   screen. `2>&1` matters: talosctl prints the diff to stderr.
 
    ```bash
-   talosctl -n <worker-ip> apply-config --file bootstrap/talos/worker.yaml
-   talosctl -n <worker-ip> get volumeconfigs EPHEMERAL -o yaml   # selector now names nvme
+   talosctl -n <worker-ip> patch mc --patch @ephemeral-nvme.patch.yaml --dry-run 2>&1 | grep -E '^[+-]|reboot|rror'
+   talosctl -n <worker-ip> patch mc --patch @ephemeral-nvme.patch.yaml
+   talosctl -n <worker-ip> get volumeconfigs EPHEMERAL -o yaml | grep nvme   # selector names nvme
+   talosctl -n <worker-ip> get volumestatus EPHEMERAL                        # still on mmcblk0
    ```
+
+   It applies without a reboot and EPHEMERAL stays where it is. Use a 1.14
+   talosctl (AGENTS.md Gotcha #7).
 
 3. **Clear the NVMe.** Skip this on a disk that has no partitions.
    Provisioning needs free space, and the stale partitions fill the disk.
@@ -82,67 +170,111 @@ If the NVMe holds anything else, stop.
    talosctl -n <worker-ip> get discoveredvolumes | grep nvme   # only nvme0n1 left
    ```
 
-4. **Wipe EPHEMERAL and reboot.** Talos creates it again on the NVMe.
+   Talos refuses a device that one of its volumes uses or that is mounted. If
+   it fails after the first partition, run it again for the one that is left.
+
+4. **Wipe EPHEMERAL and reboot.** This is the step that destroys the data and
+   can't be undone. Talos creates the volume again on the NVMe.
 
    ```bash
    talosctl -n <worker-ip> reset --system-labels-to-wipe EPHEMERAL --reboot
    ```
 
-   *Unproven until the pilot:* `--system-labels-to-wipe` wipes the partition
-   but doesn't say it removes it. If Talos finds the SD's old `EPHEMERAL`
-   partition by its label and reuses it, step 5 shows EPHEMERAL back on
-   `mmcblk0`. In that case, drain again, drop that partition with
-   `talosctl -n <worker-ip> wipe disk <mmcblk0 EPHEMERAL partition> --drop-partition`,
-   and repeat this step. Record which way it went.
+   What it does, read from the Talos v1.14.9 source and **not yet observed for
+   a move between disks**: the reset wipes the partition *and deletes it* from
+   the SD's partition table (`VolumeWipeTarget.Wipe`). On the next boot Talos
+   looks for EPHEMERAL by partition label only, on any disk
+   (`labelVolumeMatch`). Finding none, it creates one on a disk the selector
+   matches. So the SD partition is reused only if deleting it failed.
 
 5. **Verify.** The config alone doesn't prove anything; check each of these.
 
    ```bash
    talosctl -n <worker-ip> get volumestatus EPHEMERAL      # LOCATION /dev/nvme0n1p*
+   talosctl -n <worker-ip> get discoveredvolumes           # no EPHEMERAL on mmcblk0
    kubectl get node <node-name> -o jsonpath='{.status.capacity.ephemeral-storage}'
    ```
 
    - The node's ephemeral-storage matches the NVMe (about 13 GiB on an
      Optane), not the SD (about 28 GiB).
-   - The node is `Ready`, and Cilium and the log shipper are running on it.
-   - `talosctl -n <worker-ip> get resolvers` shows `searchDomains: []`
-     (AGENTS.md Gotcha #7). On 1.13 it can't fail, since 1.13 ignores DHCP
-     search domains; it starts to matter at 1.14, so this is a cheap
-     baseline for later.
-   - Repeat the SD write-rate sample from the pre-flight. The rate should
-     be close to zero. That is the result this runbook is for.
+   - The node is `Ready`, still cordoned, and Cilium and the log shipper are
+     running on it. They pull their images again first.
+   - `talosctl -n <worker-ip> get resolverspecs --namespace network-config`:
+     the `configuration` row has no search domains (AGENTS.md Gotcha #7).
 
-6. **Uncordon.**
+6. **Reboot it twice more while it is still empty.** The boot in step 4 was
+   the first with the NVMe in use; a warm reboot *from* that state is a
+   different case, and the one that matters the next time the node restarts.
+   Better to find a node that hangs now than with pods on it.
+
+   ```bash
+   talosctl -n <worker-ip> reboot                          # wait for Ready, then repeat once
+   talosctl -n <worker-ip> get volumestatus EPHEMERAL      # still nvme0n1p*
+   kubectl get node <node-name>                            # still SchedulingDisabled; cordon again if not
+   ```
+
+7. **Uncordon.**
 
    ```bash
    kubectl uncordon <node-name>
    ```
 
+   Then repeat the SD write-rate sample from the pre-flight. The rate should
+   be close to zero. That is the result this runbook is for.
+
 ## If it goes wrong
 
+- **Before step 4: undo the patch.** Apply the rollback patch below. The
+  node's data is untouched.
+- **The node comes back with EPHEMERAL still on the SD.** The wipe failed.
+  Talos treats that as fatal and reboots by itself after about 10 seconds, so
+  it looks like success: only `get volumestatus EPHEMERAL` shows it. The
+  partition was not deleted, so Talos found it again by its label, empty or
+  not. Keep the node cordoned and drained, and repeat step 4.
 - **EPHEMERAL doesn't come up after step 4.** Run
   `talosctl -n <worker-ip> get volumestatus EPHEMERAL -o yaml`, which shows
   why. The usual causes are no free space on the NVMe (step 3 was skipped)
-  or a dead or missing NVMe. The selector deliberately has no fallback, so
-  Talos waits rather than going back to the SD.
-- **Back to the SD (rollback).** Apply a `worker.yaml` without the
-  `VolumeConfig` document, then repeat step 4. EPHEMERAL is recreated at the
-  Talos default location on the install disk. *Not yet exercised.*
-- **Last resort.** Reflash the SD card with the same image the other workers
+  or a dead or missing NVMe. The phase may read `failed`, with the reason in
+  `errorMessage`. The selector deliberately has no fallback, so Talos keeps
+  the boot waiting rather than going back to the SD. The Talos API still
+  answers.
+- **Back to the SD (rollback).** Remove the `VolumeConfig`:
+
+  ```yaml
+  # ephemeral-rollback.patch.yaml
+  apiVersion: v1alpha1
+  kind: VolumeConfig
+  name: EPHEMERAL
+  $patch: delete
+  ```
+
+  ```bash
+  talosctl -n <worker-ip> patch mc --patch @ephemeral-rollback.patch.yaml
+  ```
+
+  If EPHEMERAL was still waiting for a disk, Talos should now create it on
+  the SD, in the space the old partition left. If it is already on the NVMe,
+  repeat step 4 as well. The patch leaves the image GC settings in place;
+  they do no harm on the SD. The patch was checked offline against a generated
+  config; the rollback itself is *not yet exercised*.
+- **The node doesn't answer at all.** Give it 15 minutes, then cut its power
+  for a minute. If it still doesn't boot, use the last resort.
+- **Last resort.** Flash an SD card with the same image the other workers
   run and apply the config in maintenance mode, as for a new worker
   (`bootstrap/README.md` §5). The node rejoins as a fresh node. Clear the
-  NVMe first (step 3, from maintenance mode): an original worker's Optane
-  still carries the stale partitions, and with no free space EPHEMERAL has
-  nowhere to go.
+  whole NVMe first, from maintenance mode:
+  `talosctl -n <worker-ip> wipe disk nvme0n1 --insecure`. An EPHEMERAL
+  partition left there would be found by its label and reused.
 
 ## Record of runs
 
 The first run is the pilot, and it's also where the unverified parts of this
-runbook get tested. That includes the `wipe disk --drop-partition` step and
-what happens to the SD's old EPHEMERAL partition. Write down what you
-actually observe below, and correct the steps above wherever reality
-differed.
+runbook get tested: `wipe disk --drop-partition` on the stale partitions, the
+move between disks in step 4, and warm reboots with the small NVMe in use.
+Write down what you actually observe below, and correct the steps above
+wherever reality differed. Name the node in the private infrastructure repo,
+not here.
 
-| Date | Node | Result | Notes |
+| Date | Worker (1st, 2nd, …) | Result | Notes |
 | --- | --- | --- | --- |
 | | | | |
