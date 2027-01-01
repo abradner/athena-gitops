@@ -172,14 +172,15 @@ with no free space on the NVMe, the node would boot without a `/var`.
    ```bash
    # the partition names you recorded and verified in pre-flight
    # (on the original workers: typically nvme0n1p1 and nvme0n1p2)
-   # one at a time, the last one first
+   # one at a time, the last one first; read the serial before each
+   talosctl -n <worker-ip> get disks | grep nvme               # the serial you recorded
    talosctl -n <worker-ip> wipe disk <stale-partition> --drop-partition
    talosctl -n <worker-ip> get discoveredvolumes | grep nvme   # only nvme0n1 left
    ```
 
    Talos refuses a device that one of its volumes uses or that is mounted.
-   The wipe also discards the partition's blocks, so nothing on it can be
-   recovered.
+   The wipe also discards the partition's blocks: treat what was on it as
+   lost, but don't rely on that as a secure erase.
 
    **A drive that held another system.** If the drive carries an LVM volume
    group, Talos activates it at boot, and then refuses to wipe the disk or
@@ -188,7 +189,7 @@ with no free space on the NVMe, the node would boot without a `/var`.
    refusal.
 
    ```bash
-   talosctl -n <worker-ip> get lvmvolumegroupstatus
+   talosctl -n <worker-ip> get lvmvolumegroupstatus -o yaml | grep -E ' (name|uuid|pvCount|lvCount):'
    talosctl -n <worker-ip> get lvmphysicalvolumestatus            # every one must be on this NVMe
    talosctl -n <worker-ip> wipe vg <group>                        # destroys every volume in the group
    talosctl -n <worker-ip> get discoveredvolumes | grep ' dm-'    # nothing left
@@ -208,6 +209,7 @@ with no free space on the NVMe, the node would boot without a `/var`.
    kubectl get node <node-name> -o wide                               # SchedulingDisabled, and <worker-ip>
    kubectl get pods -A --field-selector spec.nodeName=<node-name>     # DaemonSet and finished Job pods only
    talosctl -n <worker-ip> get volumeconfigs EPHEMERAL -o yaml | grep nvme   # the patch is live
+   talosctl -n <worker-ip> get disks | grep nvme                      # the serial you recorded
    talosctl -n <worker-ip> get discoveredvolumes | grep nvme          # only nvme0n1
    ```
 
@@ -316,7 +318,7 @@ with no free space on the NVMe, the node would boot without a `/var`.
 ## Record of runs
 
 The first run is the pilot, and it's also where the unverified parts of this
-runbook get tested: `wipe disk --drop-partition` on the stale partitions, the
+runbook get tested: `wipe disk --drop-partition` on the stale partitions, `wipe vg`, the
 move between disks in step 4, and warm reboots with the small NVMe in use.
 Write down what you actually observe below, and correct the steps above
 wherever reality differed. Name the node in the private infrastructure repo,
