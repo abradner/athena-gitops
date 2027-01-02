@@ -234,3 +234,20 @@ data:
   # read of the guest's 300-per-5-minutes album allowance; 0 pages turns it off.
   SHARED_ALBUM_OPEN_WALK_MAX_PAGES: "6"
   SHARED_ALBUM_OPEN_WALK_DEADLINE_SECONDS: "15"
+  # Sending product events to Spoor (abradner/spritz Analytics::Spoor). SPOOR_SEND
+  # is the switch: "off" and a restart stop it. While it is "on" the rest are
+  # required at boot, and a bad value stops it and names the key. Older images
+  # ignore them all. Pods read them at start: restart after a change.
+  # In production it also needs an image whose config/flags.yml has the analytics
+  # opt-out switch on for somebody, or the pod refuses to start.
+  #
+  # MAX_QUEUE: events one process holds while Spoor is slow or down (4 to 6 KB
+  # each). CLOSE_TIMEOUT: how long a stopping process may spend sending the
+  # rest; at most 3.
+  SPOOR_SEND: "off"
+  SPOOR_ENDPOINT: "https://ingest.spoor.observer/v1/events"
+  SPOOR_MAX_QUEUE: "2000"
+  SPOOR_FLUSH_INTERVAL_SECONDS: "5"
+  SPOOR_SEND_TIMEOUT_SECONDS: "5"
+  SPOOR_CLOSE_TIMEOUT_SECONDS: "2"
+  SPOOR_REPORT_SECONDS: "900"
