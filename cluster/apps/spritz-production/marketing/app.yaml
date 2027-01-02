@@ -46,7 +46,7 @@ spec:
         - name: ghcr-pull
       containers:
         - name: web
-          image: ghcr.io/abradner/spritz-marketing:v202610271710@sha256:08fa9522a1185eea0f0926f9022b06fb6a571fa7ebddb4923eeac5033ebf3554
+          image: ghcr.io/abradner/spritz-marketing:v202701011119@sha256:96f77edf5af42fd406b08db9c6419128c560568ce12fd5bec10f079d78036519
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
