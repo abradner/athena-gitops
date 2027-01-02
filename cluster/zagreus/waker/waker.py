@@ -824,9 +824,9 @@ def compute_caps(cfg, node_states, set_requests=None, unplaced=None, per_node=No
     its room is taken. One that fits nowhere adds nothing: a cap raised for
     it would point at room that does not exist.
 
-    Sets are filled in waker.conf order, so the builder (listed first: it
-    preempts CI pods) gets its room before CI does. Without set_requests:
-    the configured slots, as written.
+    Sets are filled in waker.conf order, so the builder (listed first: its
+    pods have the highest priority) gets its room before CI does. Without
+    set_requests: the configured slots, as written.
 
     Shared pools (sharesSlotsOf; README, "Sharing"): the sets of a pool draw
     on one set of slots per node, so together they are never offered more
@@ -1107,9 +1107,9 @@ def floor_caps(cfg, target, live, ceilings, node_states=None):
 
     Not while an awake node has no slots for the set: the runner pods'
     nodeSelector takes every amd64 node, so a claim with no room on its own
-    nodes would land there (and the builder, at ci-release priority, would
-    preempt CI to do it). That is only 01 down with 02 or 03 up. A node
-    that runs no CI (runs_no_ci) does not count: no set's pods may land there.
+    nodes would land there, in room counted for another set. That is only 01
+    down with 02 or 03 up. A node that runs no CI (runs_no_ci) does not
+    count: no set's pods may land there.
 
     The floor is not room: unmet, spare and orphans read spare_caps, which
     takes it back off."""

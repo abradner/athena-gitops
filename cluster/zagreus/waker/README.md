@@ -96,7 +96,7 @@ slot is a claim with no node, not a free slot. So:
 names 01, the one node with its slot (`kubernetes.io/hostname` in
 `../runners/spritz/docker-amd64.yaml`; `"pinnedToSlots": true` in
 `waker.conf`, and a test checks the two agree). A floor claim made while 01
-sleeps waits for 01; it can never land on 02 or 03 and preempt CI there.
+sleeps waits for 01; it can never land on 02 or 03, which have no slot for it.
 
 Before the pin, the floor stood down whenever a node without the builder's
 slot was awake (that is still the rule for a set without `pinnedToSlots`):
@@ -277,10 +277,10 @@ beside free slots on about 70 passes in two days.
 
 It stays off (`"roomCaps": true`) because the slots are per node only on
 paper. CI pods may land on any amd64 node, so the scheduler can put four
-heavy pods on 01; the builder, pinned there at `ci-release` priority, then
-preempts a running CI job. Room counting is what keeps the builder's room
-free today. Turning this on needs the per-node split enforced first (a
-non-preempting priority for the builder, or a spread limit on CI pods).
+heavy pods on 01; the builder, pinned there, then waits for one of them to
+end (until January 2027 it evicted one). Room counting lowers how often that
+happens but does not prevent it: a cap is a total, not a share of 01. Turning
+this on needs the per-node split enforced first (a spread limit on CI pods).
 
 ## Choice: a bespoke controller, not cluster-autoscaler
 
@@ -780,7 +780,7 @@ only what still fits. It counts:
   template, with native sidecars counted in full (the builder's dind is
   one: 3.75 GiB).
 - **Order:** sets fill in `waker.conf` order. The builder is listed first,
-  because it preempts CI pods. A shared pool is filled by the sharing rule
+  because its pods have the highest priority and only 01 can run them. A shared pool is filled by the sharing rule
   at its first set's place ("Sharing").
 - **Own runners:** a set's runners already on an awake node count towards
   its cap.

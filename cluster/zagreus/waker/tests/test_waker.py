@@ -2751,7 +2751,7 @@ class Floor(unittest.TestCase):
 
     def test_no_floor_while_a_node_without_its_slots_is_awake(self):
         # 01 (the builder's only slot) down, 02 up: a floor claim would land
-        # on 02 and preempt CI there. The cap is 01's room: none.
+        # on 02, in CI's room. The cap is 01's room: none.
         cfg = unpin(production_config())
         st = states(**{"zag-amd64-01": {"ready": False, "asleep": True}, "zag-amd64-02": {}})
         zero = {"zagreus-docker-amd64": 0, "zagreus-ci": 2, "zagreus-ci-x64": 0}

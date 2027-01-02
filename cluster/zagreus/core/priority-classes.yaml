@@ -1,11 +1,21 @@
 # Priority inside zagreus. Everything here is CI, so these order CI work
-# against itself: when a node is full, the scheduler preempts the lowest class
-# first. Pods with no class run at 0, the general CI tier.
+# against itself. Pods with no class run at 0, the general CI tier, and may
+# preempt only ci-light and ci-dev.
 #
-# preemptionPolicy Never on the low classes: a light or dev pod waits for room
-# rather than evicting anyone. Release builds may preempt, because they hold
-# the GHCR push and a release waiting behind a PR's lint job is the wrong way
-# round.
+# preemptionPolicy Never on every class a runner uses: a pod waits for room
+# rather than evicting anyone, and a higher value only means it is tried first
+# when room frees. test_priority_classes checks it.
+#
+# The release builder's class, ci-release-queued, is not here: it is in
+# ../runners/spritz/docker-amd64.yaml, beside its one user, so that one
+# Application creates both in order (the note there says why it matters).
+#
+# ci-release below is the class the builder used until January 2027, and nothing
+# uses it now. Its releases evicted running CI jobs, which GitHub then failed
+# as lost runners. preemptionPolicy cannot be edited on an existing class, so
+# the builder moved to a new one. Delete this one in a later change, once the
+# builder's Application has synced: a runner pod naming a class that is gone is
+# refused, and ARC marks that runner failed for good.
 apiVersion: scheduling.k8s.io/v1
 kind: PriorityClass
 metadata:
@@ -13,7 +23,7 @@ metadata:
 value: 100
 preemptionPolicy: PreemptLowerPriority
 globalDefault: false
-description: Image builds that publish (docker.yml release legs).
+description: Unused. Replaced by ci-release-queued, which does not preempt.
 ---
 apiVersion: scheduling.k8s.io/v1
 kind: PriorityClass

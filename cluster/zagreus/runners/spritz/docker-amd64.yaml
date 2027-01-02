@@ -3,12 +3,34 @@
 # (plan, publish, retag, promote), and transcoder.yml's test and publish. Runs
 # on the amd64 nodes, woken on demand.
 #
-# priorityClassName ci-release: these jobs hold the GHCR push, so on a full
-# node a release may preempt general CI rather than wait behind it.
+# priorityClassName ci-release-queued (below): these jobs hold the GHCR push,
+# so they are tried before general CI when room frees on a full node, but they
+# wait for it: they never evict a running job.
 #
 # Same pod shape as docker-arm64.yaml (see there for why the dind sidecar is
 # written out, and the traps in it); keep the two in step. maxRunners 1: one
 # dockerd per host-path data root.
+#
+# The class is here, not in ../../core/priority-classes.yaml, and a wave ahead
+# of the Application: zagreus-core and zagreus-runners sync on their own, in no
+# set order, and a runner pod created before its class exists is refused. ARC
+# 0.15.1 marks such a runner failed and does not retry it, which would hold
+# this set's only slot.
+#
+# Value 100 puts it ahead of every other CI pod waiting for the same room.
+# Kubernetes retries a pod that did not fit less and less often (up to 10 s
+# apart), so now and then a later pod can still take the room first.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: ci-release-queued
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+value: 100
+preemptionPolicy: Never
+globalDefault: false
+description: Image builds that publish. First in the queue for room, never evicts a running job.
+---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -53,11 +75,11 @@ spec:
           spec:
             automountServiceAccountToken: false
             terminationGracePeriodSeconds: 120
-            priorityClassName: ci-release
+            priorityClassName: ci-release-queued
             # The one node with the builder's slot (../../waker/waker.conf).
             # Pinned so a claim made while 01 sleeps waits for 01 rather than
-            # landing on 02 or 03 and, at ci-release priority, preempting CI
-            # there; that is what lets the waker hold its floor whatever else
+            # landing on 02 or 03, where its layer cache is not and its room
+            # was not counted; that is what lets the waker hold its floor whatever else
             # is awake (README, "Floor"; "pinnedToSlots" in waker.conf).
             nodeSelector:
               zagreus.asn.casa/role: amd64-runner

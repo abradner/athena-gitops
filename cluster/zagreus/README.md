@@ -154,8 +154,13 @@ job-completed hook); the builders get it when their runner pin next moves.
 node_exporter reports `/var`'s usage to the metrics store, which
 alerts when it fills.
 
-**Priority.** `ci-release` (100) for the release builders, general CI at 0,
-`ci-light` (−100) and `ci-dev` (−200) waiting rather than preempting.
+**Priority.** `ci-release-queued` (100) for spritz's amd64 release builder,
+general CI at 0, `ci-light` (−100) and `ci-dev` (−200). None of these classes
+preempts (general CI, with no class, may still evict the last two): a release
+is tried first when room frees, and waits until it does.
+Until January 2027 the builder could evict running CI jobs, and GitHub failed
+each one as a lost runner. The cost of waiting is a slower release on a full
+node: each of its steps is a new pod, and may wait for a CI job to end.
 
 **Credentials.** One GitHub App, installed on the selected private
 repositories, with repository Administration read/write and Metadata read
