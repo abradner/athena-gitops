@@ -195,7 +195,7 @@ data:
   # Set explicitly rather than deleted (Whatsapp.enabled? is opt-out, so an
   # absent key also means on) so a reader can grep for the decision.
   # Kill switch: flip back to "false" and restart; the Secret can stay.
-  WHATSAPP_ENABLED: "false"
+  WHATSAPP_ENABLED: "true"
   # The message outbox's limits (spritz config/initializers/
   # messaging_outbox.rb, abradner/spritz fix/whatsapp-outbox-hardening).
   # REQUIRED at boot, whether or not WhatsApp is on, by app images from that
