@@ -19,7 +19,7 @@ spec:
         - name: ghcr-pull
       containers:
         - name: worker
-          image: ghcr.io/abradner/spritz:v202701010516@sha256:0022f3e04142e395ce6e3985425be8c8cb0d6fd65709acffa66675e94bfca18a
+          image: ghcr.io/abradner/spritz:v202701011215@sha256:71bdaab6f057f614eb5caa529447aadc806d74abaa635be1d4bc6b808fec15e8
           imagePullPolicy: IfNotPresent
           args: ["bundle", "exec", "rake", "temporal:run_worker"]
           ports:
