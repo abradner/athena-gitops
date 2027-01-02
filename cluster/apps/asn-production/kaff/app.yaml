@@ -23,7 +23,7 @@ spec:
         - name: ghcr-pull
       containers:
         - name: web
-          image: ghcr.io/abradner/kaff:sha-c0b0c54a080145865f33432f6309357bee0150cb@sha256:8ae2b4bf500f7b0f51917b1b11a011dddc828da90a3834623f93003e1e463209
+          image: ghcr.io/abradner/kaff:sha-878d3ec18df7939b8850baec9179335e7d25e0bc@sha256:548e8393e8ec9686959f0aa3afed327b926e6864df521b7407c9e8fd8f988099
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -90,7 +90,7 @@ spec:
         - name: ghcr-pull
       containers:
         - name: worker
-          image: ghcr.io/abradner/kaff:sha-c0b0c54a080145865f33432f6309357bee0150cb@sha256:8ae2b4bf500f7b0f51917b1b11a011dddc828da90a3834623f93003e1e463209
+          image: ghcr.io/abradner/kaff:sha-878d3ec18df7939b8850baec9179335e7d25e0bc@sha256:548e8393e8ec9686959f0aa3afed327b926e6864df521b7407c9e8fd8f988099
           imagePullPolicy: IfNotPresent
           args: ["./bin/temporal-worker"]
           ports:
