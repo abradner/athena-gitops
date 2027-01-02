@@ -112,6 +112,12 @@ unbound claim blocks every sleep, so 02 and 03 stay up until 01 returns or
 the job is cancelled. The builder's jobs could not run anywhere else anyway;
 the queue alerts (15 and 45 minutes) report it.
 
+**When 01 is up but full.** The builder's pod waits for a CI job there to end
+(`ci-release-queued` never evicts one). Until it binds, its unbound claim
+blocks every sleep here too, and its job still counts as queued, so the same
+alerts can fire on an ordinary wait. Look for a Pending builder pod before
+cancelling: a re-run loses the job its place.
+
 **Wakes it drives.** An unbound floor claim is unmet demand, so it is not
 held to the stuck path's one node per episode. That is bounded today
 because only 01 has builder slots, and choose_wakes wakes only nodes with

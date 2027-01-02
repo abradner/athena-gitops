@@ -31,13 +31,25 @@ def field(doc, pattern):
     return m.group(1).strip('"') if m else None
 
 
+def sync_wave(doc):
+    return int(field(doc, r"^    argocd\.argoproj\.io/sync-wave: (\S+)$") or 0)
+
+
+def builder():
+    """(class of its runner pods, its Application's sync wave). Read from the
+    part after "template:" at the values' indent: the listener has its own."""
+    doc, = [d for path, d in documents() if path == BUILDER and re.search(r"^kind: Application$", d, re.M)]
+    _, runner = doc.split("\n        template:\n", 1)
+    return field(runner, r"^            priorityClassName: (\S+)$"), sync_wave(doc)
+
+
 def priority_classes():
     return {field(doc, r"^  name: (\S+)$"): {
                 "file": path,
                 "value": int(field(doc, r"^value: (-?\d+)$")),
                 # Kubernetes' default when the field is left out.
                 "policy": field(doc, r"^preemptionPolicy: (\S+)$") or "PreemptLowerPriority",
-                "wave": int(field(doc, r"^    argocd\.argoproj\.io/sync-wave: (\S+)$") or 0)}
+                "wave": sync_wave(doc)}
             for path, doc in documents() if re.search(r"^kind: PriorityClass$", doc, re.M)}
 
 
@@ -56,8 +68,7 @@ class PriorityClasses(unittest.TestCase):
             self.assertEqual(classes[name]["policy"], "Never", f"{path} runs at {name}, which evicts running jobs")
 
     def test_the_release_builder_is_tried_before_general_ci(self):
-        with open(os.path.join(ZAGREUS, BUILDER)) as fh:
-            name = field(fh.read(), r"^\s+priorityClassName: (\S+)$")
+        name, _ = builder()
         classes = priority_classes()
         self.assertGreater(classes[name]["value"], 0)
         self.assertEqual(classes[name]["value"], max(c["value"] for c in classes.values()))
@@ -65,11 +76,10 @@ class PriorityClasses(unittest.TestCase):
     def test_the_release_builders_class_exists_before_its_pods(self):
         # Same file, so the same Argo Application, and an earlier wave: ARC
         # marks a runner failed for good if its pod names a missing class.
-        with open(os.path.join(ZAGREUS, BUILDER)) as fh:
-            name = field(fh.read(), r"^\s+priorityClassName: (\S+)$")
+        name, wave = builder()
         cls = priority_classes()[name]
         self.assertEqual(cls["file"], BUILDER)
-        self.assertLess(cls["wave"], 0)
+        self.assertLess(cls["wave"], wave)
 
 
 if __name__ == "__main__":
