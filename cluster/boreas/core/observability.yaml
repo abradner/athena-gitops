@@ -20,7 +20,8 @@ metadata:
 # Everything stateful is off, as on the primary: metrics are remote-written to
 # the observability tier at the primary site, outside both clusters. The 2 Gi
 # buffer covers the link being down, which is when this zone is serving and
-# its metrics matter most.
+# its metrics matter most. Changing the remote-write URL starts a new buffer
+# and deletes the old one, undelivered.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -50,8 +51,24 @@ spec:
             # alerts. Without it boreas series would double-count athena's.
             externalLabels:
               cluster: boreas
+            # Not the primary's port: this zone gets a write-only door, which
+            # accepts this one path and sets cluster=boreas itself.
             remoteWrite:
-              - url: http://obs-metrics.infra.asn.casa:8428/api/v1/write
+              - url: http://obs-metrics.infra.asn.casa:8427/api/v1/write
+                # Default: two per CPU. The receiver takes writes at a fixed
+                # rate, so more workers only make it hold more in memory.
+                queues: 2
+                # The apiserver's histograms are two thirds of everything this
+                # one-node zone produces (67,000 of 103,500 series), and no
+                # alert or dashboard that matters on a standby needs them.
+                # Dropping them halves the bytes sent, so the uplink stays light
+                # and the buffer lasts about twice as long, and stays under
+                # the receiver's series cap. Cost: the apiserver error-budget
+                # alerts (latency and 5xx) don't run for this zone. The
+                # certificate-expiry histogram is kept: an alert reads it.
+                inlineUrlRelabelConfig:
+                  - action: drop
+                    if: '{job="apiserver",__name__=~".+_bucket",__name__!="apiserver_client_certificate_expiration_seconds_bucket"}'
             statefulMode: true
             statefulStorage:
               volumeClaimTemplate:
