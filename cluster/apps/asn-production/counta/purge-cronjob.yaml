@@ -30,7 +30,7 @@ spec:
             - name: ghcr-pull
           containers:
             - name: purge
-              image: ghcr.io/abradner/counta:sha-f692e12d78f641e7d9235572ada0d0ad51276e61@sha256:8bf75e9bdbd3a624bf582465ce6299ff4c7ae0e4a98170d19076b90c0e3848ca
+              image: ghcr.io/abradner/counta:sha-c8a838088a6c48b978840ca4b4dd281e11fabf0a@sha256:846a631166dcf1e32f104e53e1789dd632358afdf05c5d0ef8a2c0d5df7a4e59
               imagePullPolicy: IfNotPresent
               command: ["bin/rails", "pens:purge"]
               envFrom:
