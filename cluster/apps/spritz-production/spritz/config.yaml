@@ -244,7 +244,7 @@ data:
   # MAX_QUEUE: events one process holds while Spoor is slow or down (4 to 6 KB
   # each). CLOSE_TIMEOUT: how long a stopping process may spend sending the
   # rest; at most 3.
-  SPOOR_SEND: "off"
+  SPOOR_SEND: "on"
   SPOOR_ENDPOINT: "https://ingest.spoor.observer/v1/events"
   SPOOR_MAX_QUEUE: "2000"
   SPOOR_FLUSH_INTERVAL_SECONDS: "5"
