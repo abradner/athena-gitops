@@ -30,8 +30,8 @@ spec:
         - name: ghcr-pull
       containers:
         - name: web
-          # v0.4.0
-          image: ghcr.io/abradner/patch-and-seek:sha-27bc4f14dd62631159c65d01fb25d093a09be6c8@sha256:4bd5a47d743511f3017d3a68e205979bce6ddeffee0677bd928be7c83afcf4fb
+          # v0.5.0
+          image: ghcr.io/abradner/patch-and-seek:sha-ac3e0cc49be2e24075339309dbb636068dd2a8d8@sha256:887184502dc81074c4d152d27301da0e8c92127360afe018c32d05985a50c6a6
           imagePullPolicy: IfNotPresent
           env:
             # Passkeys are bound to this address for good. Changing it locks
