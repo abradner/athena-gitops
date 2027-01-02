@@ -190,7 +190,7 @@ flowchart TD
       <li>the set's own runners there count;</li>
       <li>then it gets no more than its configured slots minus those runners, and no more than fits in what is left of the node.</li>
     </ul>
-    The builder is listed first because it preempts CI pods.</li>
+    The builder is listed first because its pods have the highest priority.</li>
   <li><strong>The ceiling.</strong> If no ceiling has ever been read, caps only go down.</li>
 </ol>
 <p>The slots as they were on 1 Nov 2026, before the always-on VM and the fold of <code>zagreus-ci-x64</code> into <code>zagreus-ci</code> (13 Nov). Today's are in <code>waker.conf</code> and the README's slot table.</p>
